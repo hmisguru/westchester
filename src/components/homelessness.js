@@ -760,7 +760,18 @@ const DEMOGRAPHICS_CARDS = [
  * alongside its stats, since several projects have very few completed
  * exits this FY (confirmed live, as low as 1) -- their own % of exits
  * to permanent housing is then just 0% or 100%, a real small-sample
- * artifact worth surfacing on hover, not a data error. */
+ * artifact worth surfacing on hover, not a data error.
+ *
+ * Also on the tooltip, per explicit follow-up request: `unit_count`
+ * (the project's own plain unit inventory, distinct from `bed_count`
+ * and from the hybrid `capacity_count` sql/homeless_project_bubbles.sql
+ * actually divides by for `utilization_rate` -- shown here purely as
+ * context, not as the utilization math itself), and
+ * `avg_households_per_night`/`avg_people_per_night` (real averages,
+ * not estimates -- the SQL file's own `utilization` CTE computes both
+ * from the same underlying nightly rows via an `is_hoh` flag, so a
+ * family project's household count and person count can differ
+ * meaningfully on the same tooltip). */
 // Utilization progress-arc ring, per explicit follow-up request --
 // counterclockwise, drawn as a second, independent SVG layer on top of
 // Plot's own dot mark rather than through Plot itself (the pinned
@@ -865,6 +876,7 @@ function renderProjectBubbles(rows) {
   if (!rows.length) return empty();
   const fmtDays = integer;
   const pct = d3format(".0%");
+  const oneDecimal = d3format(".1f");
   const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
   // Explicit x domain, equal to the data's own exact extent -- the same
   // value Plot would auto-infer anyway for an unset domain, just made
@@ -897,7 +909,7 @@ function renderProjectBubbles(rows) {
           stroke: "project_type",
           fillOpacity: 0.55,
           strokeWidth: 1.5,
-          title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}\nUtilization: ${d.utilization_rate == null ? "n/a (no current beds)" : pct(d.utilization_rate)}`,
+          title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nUnits: ${fmtDays(d.unit_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}\nAvg. households in residence per night: ${oneDecimal(d.avg_households_per_night)}\nAvg. people in residence per night: ${oneDecimal(d.avg_people_per_night)}\nUtilization: ${d.utilization_rate == null ? "n/a (no current beds)" : pct(d.utilization_rate)}`,
           tip: true
         })
       ]
