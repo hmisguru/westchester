@@ -19,7 +19,12 @@ combination (16 total) is precomputed at build time the same way
 dashboard.json.py precomputes its own filter matrix: each SQL file is
 rendered with Jinja2 per combination and run once per distinct rendered
 query (deduplicated by a hash of the SQL text, not by combo), since a filter
-a given query happens to ignore produces the same SQL text twice.
+a given query happens to ignore produces the same SQL text twice. Every
+template also gets `export_end` (the HMIS export's own `MAX(ExportEndDate)`,
+ISO-formatted) in its render context, for any query that needs an "as of"
+snapshot date (e.g. a current bed count) -- harmless for templates that
+don't reference it, since Jinja2 doesn't error on an unused context
+variable the way StrictUndefined errors on a referenced-but-missing one.
 
 Credentials: standard Google Application Default Credentials. Only the
 plain `bigquery` OAuth scope is needed -- no Sheets/Drive involvement here,
@@ -62,6 +67,8 @@ QUERY_FILES = {
     "race": "homeless_race.sql",
     "ethnicity": "homeless_ethnicity.sql",
     "age": "homeless_age.sql",
+    # Projects tab
+    "project_bubbles": "homeless_project_bubbles.sql",
 }
 
 
@@ -106,7 +113,7 @@ def main():
         key = "|".join(combo)
         results[key] = {}
         for qkey, template in templates.items():
-            sql = template.render(filters=values)
+            sql = template.render(filters=values, export_end=export_end.isoformat())
             qid = hashlib.sha1(sql.encode()).hexdigest()[:12]
             queries.setdefault(qid, sql)
             results[key][qkey] = qid

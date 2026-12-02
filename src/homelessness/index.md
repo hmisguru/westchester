@@ -6,7 +6,7 @@ toc: false
 <link rel="stylesheet" href="../components/homelessness.css">
 
 ```js
-import {homelessInputs, renderAbout, renderDemographics, renderFootnote, renderOverview, renderThemeToggle} from "../components/homelessness.js";
+import {homelessInputs, renderAbout, renderDemographics, renderFootnote, renderOverview, renderProjects, renderThemeToggle} from "../components/homelessness.js";
 const doc = FileAttachment("../data/homelessness.json").json();
 ```
 
@@ -33,7 +33,11 @@ display(inputs.tabs);
 ```
 
 ```js
-display(tabValue === "Demographics" ? renderDemographics(doc, [projectValue, householdValue]) : renderOverview(doc, [projectValue, householdValue]));
+display(
+  tabValue === "Demographics" ? renderDemographics(doc, [projectValue, householdValue])
+  : tabValue === "Projects" ? renderProjects(doc)
+  : renderOverview(doc, [projectValue, householdValue])
+);
 ```
 
 ```js

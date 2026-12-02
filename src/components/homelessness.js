@@ -726,6 +726,80 @@ const DEMOGRAPHICS_CARDS = [
   }
 ];
 
+/** "Projects" tab -- one bubble per Emergency Shelter or Transitional
+ * Housing project (sql/homeless_project_bubbles.sql), per explicit
+ * request: x = average length of stay (days), y = % of exits to
+ * permanent housing, size (area, via Plot's own default sqrt radius
+ * scale) = current bed count, color = project type -- the same
+ * `colorScale()`/`PROJECT_TYPE_ORDER` fixed-color lookup every other
+ * chart on this tab uses, so Emergency Shelter/Transitional Housing
+ * read in the identical orange/green here as everywhere else. Ignores
+ * both of this page's own filters entirely (see the SQL file's own
+ * header) -- `renderProjects()` below always reads the "All Project
+ * Types|All Household Types" combo's own precomputed rows, regardless
+ * of the page's current filter selections, same reasoning the Age
+ * histogram already documents for ignoring Household Type.
+ *
+ * No `r` scale range is set explicitly, so a project with zero current
+ * beds (a real state confirmed live, not an error -- see the SQL
+ * file's own header) renders as a true zero-radius dot rather than an
+ * artificially inflated minimum size; its own stroke outline still
+ * marks its x/y position so it isn't literally invisible. `title` is a
+ * top-level channel (not nested in `tip`), the same "a title channel
+ * becomes the ENTIRE tooltip content on a plain, non-composite mark"
+ * pattern this file's own earlier box-and-whisker chart used (see
+ * CLAUDE.md), so no `channels`/`format` juggling is needed here either.
+ * The tooltip includes each project's own `exited_clients` count
+ * alongside its stats, since several projects have very few completed
+ * exits this FY (confirmed live, as low as 1) -- their own % of exits
+ * to permanent housing is then just 0% or 100%, a real small-sample
+ * artifact worth surfacing on hover, not a data error. */
+function renderProjectBubbles(rows) {
+  if (!rows.length) return empty();
+  const fmtDays = integer;
+  const pct = d3format(".0%");
+  const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
+  const chart = resize((width) => Plot.plot({
+    width,
+    height: 420,
+    marginLeft: 56,
+    marginBottom: 48,
+    grid: true,
+    x: {label: "Average length of stay (days)", tickFormat: fmtDays},
+    y: {label: "% of exits to permanent housing", domain: [0, 1], tickFormat: pct},
+    color: colorScale(types, PROJECT_TYPE_ORDER),
+    marks: [
+      Plot.ruleY([0]),
+      Plot.dot(rows, {
+        x: "avg_length_of_stay_days",
+        y: "pct_exits_to_ph",
+        r: "bed_count",
+        fill: "project_type",
+        stroke: "project_type",
+        fillOpacity: 0.55,
+        strokeWidth: 1.5,
+        title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}`,
+        tip: true
+      })
+    ]
+  }));
+  return html`<div class="hl-chart-wrap">
+    <p class="hl-chart-note">Each circle is one project; circle area is its own current bed count. Hover a circle for its exact figures, including how many people it exited this fiscal year -- a project with only a handful of completed exits can show a % of exits to permanent housing at or near 0% or 100% from a small sample alone, not a data error.</p>
+    ${chart}
+  </div>`;
+}
+
+const PROJECTS_CARDS = [
+  {
+    id: "project-bubbles",
+    name: "Length of Stay, Exits to Permanent Housing, and Bed Count by Project",
+    type: "chart",
+    span: 12,
+    render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
+    description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
+  }
+];
+
 const OVERVIEW_CARDS = [
   {
     id: "reach-persons",
@@ -841,13 +915,21 @@ export function renderDemographics(doc, filterValues) {
   return html`${renderFiscalYearCard(doc)}${renderCards(doc, DEMOGRAPHICS_CARDS, filterValues)}`;
 }
 
+/** All Projects cards, laid out on the 12-column grid. Takes no
+ * filterValues (unlike renderOverview/renderDemographics) -- every
+ * PROJECTS_CARDS entry ignores the page's own filters, so there's
+ * nothing to thread through. */
+export function renderProjects(doc) {
+  return html`${renderFiscalYearCard(doc)}${renderCards(doc, PROJECTS_CARDS, [])}`;
+}
+
 // Loose matching for option names given in a URL: case, spaces and
 // punctuation are ignored. Not used yet (no embed page), kept for parity
 // with dashboard.js's own match() in case one is added later.
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const match = (options, value) => (value == null ? undefined : options.find((o) => slug(o) === slug(value)));
 
-const TAB_NAMES = ["Overview", "Demographics"];
+const TAB_NAMES = ["Overview", "Demographics", "Projects"];
 
 /** The two filter selects (Project type, Household type) plus the Overview/
  * Demographics tab strip, starting from the document's own defaults unless
