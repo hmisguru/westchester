@@ -69,22 +69,33 @@
 -- people still enrolled, with no per-person dedup -- since a bed
 -- genuinely occupied by two overlapping stays (back-to-back re-entries,
 -- or a real data-entry overlap) is still two occupied bed-nights, not
--- one. Nights are counted HUD-style, exit day excluded, entry day
--- included (`DATE_DIFF(effective_end, effective_start)`, no +1): a
--- still-enrolled person (no Exit row) is counted straight through
--- `cur_end` inclusive, by treating a NULL ExitDate as `cur_end + 1 day`
--- for this formula alone. Bed nights available is `bed_count` (the
+-- one.
+--
+-- `nightly_activity` is a UNION ALL of two different methods, per an
+-- explicit follow-up request that ES-NbN (Night-by-Night, ProjectType =
+-- 1) be counted differently from ES-EE/TH -- see its own two branches'
+-- comments for the full reasoning. ES-EE and TH count nights HUD-style
+-- over the enrollment's own date range (exit day excluded, entry day
+-- included, a still-enrolled person counted straight through `cur_end`
+-- inclusive). ES-NbN instead counts real `Services.csv` "Bed Night"
+-- records, since occupancy there isn't continuous between entry and
+-- exit at all -- confirmed live this materially changes the total (the
+-- date-range method overcounts every ES-NbN project checked, in one
+-- case by about 36%), so this wasn't a rounding-error-sized fix.
+--
+-- Bed nights available is `bed_count` (the
 -- same point-in-time snapshot already used for the bubble's own size,
 -- see above) times the number of days in the FY -- a deliberate
 -- simplification assuming the bed count held steady across the whole
 -- period, same as the sibling hmisguru/baltimore repo's own
 -- `inventory.json.py` point-in-time convention, rather than a true
 -- time-weighted HIC figure that tracks every inventory change
--- mid-year. `utilization_rate` is NULL exactly when `bed_count` is 0
--- (`SAFE_DIVIDE`'s own zero-denominator behavior) -- the same two
--- zero-bed projects noted above, where there's nothing to compute a
--- rate against; the page skips the ring for those rather than showing
--- a misleading 0%.
+-- mid-year. This denominator convention is unchanged by the ES-NbN fix
+-- above, which only touches the numerator. `utilization_rate` is NULL
+-- exactly when `bed_count` is 0 (`SAFE_DIVIDE`'s own zero-denominator
+-- behavior) -- the same two zero-bed projects noted above, where
+-- there's nothing to compute a rate against; the page skips the ring
+-- for those rather than showing a misleading 0%.
 WITH bounds AS (
   SELECT
     @report_start AS cur_start,
@@ -94,6 +105,7 @@ qualifying_projects AS (
   SELECT
     p.ProjectID,
     p.ProjectName,
+    p.ProjectType AS project_type_code,
     CASE WHEN p.ProjectType IN (0, 1) THEN 'Emergency Shelter' ELSE 'Transitional Housing' END AS project_type
   FROM wchmiscsv.Project p
   WHERE p.ContinuumProject = 1 AND p.ProjectType IN (0, 1, 2)
@@ -138,6 +150,8 @@ beds AS (
   GROUP BY ProjectID
 ),
 nightly_activity AS (
+  -- ES-EE (0) and TH (2): occupancy is assumed for every night between
+  -- entry and exit, same continuous date-range overlap as before.
   SELECT
     qp.ProjectID,
     GREATEST(DATE_DIFF(
@@ -147,11 +161,40 @@ nightly_activity AS (
     ), 0) AS nights_in_period
   FROM wchmiscsv.Enrollment en
   CROSS JOIN bounds b
-  JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID
+  JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code != 1
   LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
     AND en.EntryDate <= b.cur_end
     AND (ex.ExitDate IS NULL OR ex.ExitDate > b.cur_start)
+
+  UNION ALL
+
+  -- ES-NbN (1): occupancy is NOT continuous between entry and exit -- a
+  -- person has to be logged present on a specific night via a
+  -- Services.csv "Bed Night" record, so using the date-range overlap
+  -- above would overcount (confirmed live: every ES-NbN project's real
+  -- bed-night total came in lower than the date-range method would have
+  -- given it, e.g. YWCA Yonkers Mens Shelter at 25,293 real bed nights
+  -- vs. 36,936 the date-range method would have claimed). RecordType =
+  -- 200 is HUD's own "Bed Night" service type -- confirmed live that
+  -- every RecordType-200 row in this dataset belongs to a ProjectType=1
+  -- enrollment, none to any other project type, so no further type
+  -- filtering is needed beyond the join to qualifying_projects below.
+  -- Each distinct (EnrollmentID, DateProvided) pair within the FY is one
+  -- real occupied bed-night; DISTINCT guards a small number of literal
+  -- duplicate rows confirmed live (1,583,407 total vs. 1,583,313
+  -- distinct pairs CoC-wide).
+  SELECT qp.ProjectID, 1 AS nights_in_period
+  FROM (
+    SELECT DISTINCT s.EnrollmentID, s.DateProvided
+    FROM wchmiscsv.Services s
+    CROSS JOIN bounds b
+    WHERE s.RecordType = 200
+      AND s.DateProvided BETWEEN b.cur_start AND b.cur_end
+  ) nbn
+  JOIN wchmiscsv.Enrollment en ON en.EnrollmentID = nbn.EnrollmentID
+  JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code = 1
+  WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
 ),
 utilization AS (
   SELECT ProjectID, SUM(nights_in_period) AS bed_nights_provided
