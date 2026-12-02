@@ -60,42 +60,80 @@
 -- Types|All Household Types" combo's own precomputed result,
 -- regardless of the page's current filter selections.
 --
--- `utilization_rate` (bed nights provided over bed nights available,
--- this FY) feeds a progress-arc ring drawn around each bubble, per
--- explicit follow-up request. Unlike `per_project`'s own exited-only,
--- per-(PersonalID, ProjectID)-deduplicated population, this is deliberately
--- a *different*, broader population: `nightly_activity` counts every
--- qualifying enrollment active on any night in the FY -- including
--- people still enrolled, with no per-person dedup -- since a bed
--- genuinely occupied by two overlapping stays (back-to-back re-entries,
--- or a real data-entry overlap) is still two occupied bed-nights, not
--- one.
+-- `utilization_rate` (household/unit nights provided over unit nights
+-- available, this FY) feeds a progress-arc ring drawn around each
+-- bubble. Reworked, per explicit follow-up request, from a per-PERSON,
+-- per-BED comparison to a per-HOUSEHOLD, per-UNIT one: a family of four
+-- occupies one unit for one night regardless of how many beds that
+-- unit happens to have, so comparing total person-nights against total
+-- bed count overstated occupancy for exactly the family-type projects
+-- where unit size varies most (confirmed live: unit counts diverge
+-- substantially from bed counts for several of these projects, e.g.
+-- Mt. Vernon Family Center at 138 beds vs. 46 units, Coachman Family
+-- Center at 300 beds vs. 100 units). `nightly_activity` now counts
+-- nights only for enrollments with `RelationshipToHoH = 1` -- one row
+-- per household, not per person -- still with no additional per-person
+-- dedup beyond that, since a household genuinely occupying two
+-- overlapping enrollments (back-to-back re-entries, or a real
+-- data-entry overlap) is still two occupied unit-nights, not one.
+-- Every other CTE in this file (`per_project`'s own avg length of stay
+-- and % of exits to permanent housing) is untouched by this change --
+-- it's scoped to `nightly_activity`/`utilization`/`beds` alone.
 --
 -- `nightly_activity` is a UNION ALL of two different methods, per an
--- explicit follow-up request that ES-NbN (Night-by-Night, ProjectType =
--- 1) be counted differently from ES-EE/TH -- see its own two branches'
--- comments for the full reasoning. ES-EE and TH count nights HUD-style
--- over the enrollment's own date range (exit day excluded, entry day
--- included, a still-enrolled person counted straight through `cur_end`
--- inclusive). ES-NbN instead counts real `Services.csv` "Bed Night"
--- records, since occupancy there isn't continuous between entry and
--- exit at all -- confirmed live this materially changes the total (the
--- date-range method overcounts every ES-NbN project checked, in one
--- case by about 36%), so this wasn't a rounding-error-sized fix.
+-- earlier explicit follow-up request that ES-NbN (Night-by-Night,
+-- ProjectType = 1) be counted differently from ES-EE/TH -- see its own
+-- two branches' comments for the full reasoning, now updated for the
+-- household/unit rework. ES-EE and TH count nights HUD-style over the
+-- head of household's own enrollment date range (exit day excluded,
+-- entry day included, a still-enrolled household counted straight
+-- through `cur_end` inclusive). ES-NbN instead counts the head of
+-- household's own real `Services.csv` "Bed Night" records, since
+-- occupancy there isn't continuous between entry and exit at all --
+-- confirmed live that heads of household are reliably tracked with
+-- their own bed-night records (94.8% of this FY's ES-NbN HoH
+-- enrollments have at least one), so filtering this branch to HoH
+-- doesn't silently drop most of the population the way it would if
+-- bed-night tracking were done for some other, non-HoH representative
+-- member instead.
 --
--- Bed nights available is `bed_count` (the
--- same point-in-time snapshot already used for the bubble's own size,
--- see above) times the number of days in the FY -- a deliberate
--- simplification assuming the bed count held steady across the whole
--- period, same as the sibling hmisguru/baltimore repo's own
--- `inventory.json.py` point-in-time convention, rather than a true
--- time-weighted HIC figure that tracks every inventory change
--- mid-year. This denominator convention is unchanged by the ES-NbN fix
--- above, which only touches the numerator. `utilization_rate` is NULL
--- exactly when `bed_count` is 0 (`SAFE_DIVIDE`'s own zero-denominator
--- behavior) -- the same two zero-bed projects noted above, where
--- there's nothing to compute a rate against; the page skips the ring
--- for those rather than showing a misleading 0%.
+-- Unit nights available is `beds`' own `capacity_count`, summed per
+-- project from the same point-in-time Inventory snapshot as the
+-- bubble's own bed count above, times the number of days in the FY --
+-- the same deliberate steady-capacity-all-year simplification as
+-- before, same posture as the sibling hmisguru/baltimore repo's own
+-- `inventory.json.py` point-in-time convention rather than a true
+-- time-weighted HIC figure.
+--
+-- `capacity_count` is a hybrid, per-inventory-record choice between
+-- `UnitInventory` and `BedInventory`, per explicit follow-up request
+-- after live verification showed a plain unit count breaking down for
+-- two real projects: WestCOP OASIS Shelter (72 beds, 2 units) and YWCA
+-- Yonkers Womens Shelter (50 beds, 1 unit) would have shown utilization
+-- over 3,800%. Both are congregate, dorm-style inventory for single
+-- adults (`Inventory.HouseholdType = 1`, "households without
+-- children") where HUD's own data standard allows recording the whole
+-- open dorm space as a single "unit," since there's no per-household
+-- partition to count -- a legitimate HMIS convention, not a data
+-- error, but one that makes a unit-based denominator meaningless for
+-- that inventory. Every other `HouseholdType = 1` record in this
+-- dataset runs close to 1:1 beds-to-units already (confirmed live),
+-- so those two are a real, if narrow, exception rather than evidence
+-- the whole convention is unreliable. `HouseholdType` values other
+-- than 1 (3 and 4 are the only others present in this data) belong to
+-- family-type inventory where units and beds diverge in exactly the
+-- meaningful way this rework is for (confirmed live against actual
+-- enrollment ages at two such projects: predominantly adult+child or
+-- children-heavy household composition, not singles) -- `capacity_count`
+-- uses `UnitInventory` for those records and `BedInventory` only for
+-- `HouseholdType = 1`. `bed_count` itself (the bubble's own size
+-- encoding) is unchanged by any of this -- only the utilization
+-- calculation's own denominator is affected.
+-- `utilization_rate` is NULL exactly when `unit_count` is 0
+-- (`SAFE_DIVIDE`'s own zero-denominator behavior) -- the same two
+-- zero-bed projects noted above also have zero units, so there's still
+-- nothing to compute a rate against; the page skips the ring for those
+-- rather than showing a misleading 0%.
 WITH bounds AS (
   SELECT
     @report_start AS cur_start,
@@ -143,7 +181,17 @@ per_project AS (
   GROUP BY ProjectID
 ),
 beds AS (
-  SELECT ProjectID, SUM(BedInventory) AS bed_count
+  -- `capacity_count` is a hybrid, per-inventory-record choice between
+  -- units and beds, per explicit follow-up request after live
+  -- verification showed a plain SUM(UnitInventory) breaking down for
+  -- congregate/dorm-style inventory -- see this CTE's own reference
+  -- in the file header for the full reasoning and the two confirmed
+  -- real-world cases (WestCOP OASIS Shelter, YWCA Yonkers Womens
+  -- Shelter) that would otherwise show utilization over 3,800%.
+  SELECT
+    ProjectID,
+    SUM(BedInventory) AS bed_count,
+    SUM(CASE WHEN HouseholdType = 1 THEN BedInventory ELSE UnitInventory END) AS capacity_count
   FROM wchmiscsv.Inventory
   WHERE InventoryStartDate <= DATE('{{ export_end }}')
     AND (InventoryEndDate IS NULL OR InventoryEndDate >= DATE('{{ export_end }}'))
@@ -151,7 +199,10 @@ beds AS (
 ),
 nightly_activity AS (
   -- ES-EE (0) and TH (2): occupancy is assumed for every night between
-  -- entry and exit, same continuous date-range overlap as before.
+  -- entry and exit, same continuous date-range overlap as before, now
+  -- scoped to the head of household's own enrollment only
+  -- (`RelationshipToHoH = 1`) -- one row of nights per household, not
+  -- per person, since a household occupies one unit together.
   SELECT
     qp.ProjectID,
     GREATEST(DATE_DIFF(
@@ -164,15 +215,17 @@ nightly_activity AS (
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code != 1
   LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
+    AND en.RelationshipToHoH = 1
     AND en.EntryDate <= b.cur_end
     AND (ex.ExitDate IS NULL OR ex.ExitDate > b.cur_start)
 
   UNION ALL
 
   -- ES-NbN (1): occupancy is NOT continuous between entry and exit -- a
-  -- person has to be logged present on a specific night via a
-  -- Services.csv "Bed Night" record, so using the date-range overlap
-  -- above would overcount (confirmed live: every ES-NbN project's real
+  -- household has to be logged present on a specific night via a
+  -- Services.csv "Bed Night" record against its own head of
+  -- household's enrollment, so using the date-range overlap above
+  -- would overcount (confirmed live: every ES-NbN project's real
   -- bed-night total came in lower than the date-range method would have
   -- given it, e.g. YWCA Yonkers Mens Shelter at 25,293 real bed nights
   -- vs. 36,936 the date-range method would have claimed). RecordType =
@@ -180,10 +233,16 @@ nightly_activity AS (
   -- every RecordType-200 row in this dataset belongs to a ProjectType=1
   -- enrollment, none to any other project type, so no further type
   -- filtering is needed beyond the join to qualifying_projects below.
+  -- `RelationshipToHoH = 1` (applied after joining Enrollment, since
+  -- Services itself carries no household-role information) scopes this
+  -- to the household's own representative bed-night record -- confirmed
+  -- live that heads of household are reliably tracked with their own
+  -- bed-night records (94.8% of this FY's ES-NbN HoH enrollments have
+  -- at least one), not some other non-HoH household member instead.
   -- Each distinct (EnrollmentID, DateProvided) pair within the FY is one
-  -- real occupied bed-night; DISTINCT guards a small number of literal
+  -- real occupied unit-night; DISTINCT guards a small number of literal
   -- duplicate rows confirmed live (1,583,407 total vs. 1,583,313
-  -- distinct pairs CoC-wide).
+  -- distinct pairs CoC-wide, before the HoH restriction).
   SELECT qp.ProjectID, 1 AS nights_in_period
   FROM (
     SELECT DISTINCT s.EnrollmentID, s.DateProvided
@@ -195,9 +254,10 @@ nightly_activity AS (
   JOIN wchmiscsv.Enrollment en ON en.EnrollmentID = nbn.EnrollmentID
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code = 1
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
+    AND en.RelationshipToHoH = 1
 ),
 utilization AS (
-  SELECT ProjectID, SUM(nights_in_period) AS bed_nights_provided
+  SELECT ProjectID, SUM(nights_in_period) AS unit_nights_provided
   FROM nightly_activity
   GROUP BY ProjectID
 )
@@ -209,7 +269,7 @@ SELECT
   pp.avg_length_of_stay_days,
   pp.pct_exits_to_ph,
   IFNULL(b.bed_count, 0) AS bed_count,
-  SAFE_DIVIDE(u.bed_nights_provided, IFNULL(b.bed_count, 0) * (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS utilization_rate
+  SAFE_DIVIDE(u.unit_nights_provided, IFNULL(b.capacity_count, 0) * (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS utilization_rate
 FROM per_project pp
 CROSS JOIN bounds bnd
 LEFT JOIN beds b ON b.ProjectID = pp.ProjectID
