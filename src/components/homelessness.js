@@ -788,6 +788,12 @@ const DEMOGRAPHICS_CARDS = [
 // counterclockwise while leaving the top start point (local x=0)
 // exactly where it was -- worked out by hand before writing this
 // (see CLAUDE.md for the derivation), not guessed and eyeballed.
+//
+// Track/arc/overflow-dot are all at reduced opacity, per explicit
+// follow-up request, so overlapping rings blend rather than stack into
+// a solid mass where bubbles cluster closely -- the gap ring (surface
+// color, separating the dot's own stroke from the track) stays fully
+// opaque, since it's a structural spacer, not a data-carrying mark.
 function drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, width, plotHeight, xDomain}) {
   const svgEl = plot.tagName?.toLowerCase() === "svg" ? plot : plot.querySelector(":scope > svg");
   const dotGroup = svgEl?.querySelector('g[aria-label="dot"]');
@@ -822,13 +828,13 @@ function drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, w
     const gapR = r + 2, ringR = r + 5;
 
     ringLayer.appendChild(el("circle", {cx, cy, r: gapR, fill: "none", stroke: "var(--hl-surface)", "stroke-width": 2}));
-    ringLayer.appendChild(el("circle", {cx, cy, r: ringR, fill: "none", stroke: "var(--hl-border)", "stroke-width": 2.5}));
+    ringLayer.appendChild(el("circle", {cx, cy, r: ringR, fill: "none", stroke: "var(--hl-border)", "stroke-width": 2.5, "stroke-opacity": 0.55}));
 
     const frac = Math.min(d.utilization_rate, 1);
     const circumference = 2 * Math.PI * ringR;
     const arcLen = circumference * frac;
     const arc = el("circle", {
-      cx: 0, cy: 0, r: ringR, fill: "none", stroke: "var(--hl-accent)", "stroke-width": 2.5,
+      cx: 0, cy: 0, r: ringR, fill: "none", stroke: "var(--hl-accent)", "stroke-width": 2.5, "stroke-opacity": 0.75,
       "stroke-dasharray": `${arcLen.toFixed(2)} ${(circumference - arcLen).toFixed(2)}`,
       "stroke-linecap": "butt"
     });
@@ -839,7 +845,7 @@ function drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, w
     if (d.utilization_rate > 1) {
       // the arc can't exceed a full circle, so an over-100% project
       // gets a small dot at the top (its own start point) instead
-      ringLayer.appendChild(el("circle", {cx, cy: cy - ringR, r: 2.2, fill: "var(--hl-accent)"}));
+      ringLayer.appendChild(el("circle", {cx, cy: cy - ringR, r: 2.2, fill: "var(--hl-accent)", "fill-opacity": 0.75}));
     }
   }
   // Inserted before Plot's own tip group, not appended at the end --
