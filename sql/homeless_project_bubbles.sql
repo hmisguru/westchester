@@ -59,6 +59,32 @@
 -- the page's own renderer just always reads the "All Project
 -- Types|All Household Types" combo's own precomputed result,
 -- regardless of the page's current filter selections.
+--
+-- `utilization_rate` (bed nights provided over bed nights available,
+-- this FY) feeds a progress-arc ring drawn around each bubble, per
+-- explicit follow-up request. Unlike `per_project`'s own exited-only,
+-- per-(PersonalID, ProjectID)-deduplicated population, this is deliberately
+-- a *different*, broader population: `nightly_activity` counts every
+-- qualifying enrollment active on any night in the FY -- including
+-- people still enrolled, with no per-person dedup -- since a bed
+-- genuinely occupied by two overlapping stays (back-to-back re-entries,
+-- or a real data-entry overlap) is still two occupied bed-nights, not
+-- one. Nights are counted HUD-style, exit day excluded, entry day
+-- included (`DATE_DIFF(effective_end, effective_start)`, no +1): a
+-- still-enrolled person (no Exit row) is counted straight through
+-- `cur_end` inclusive, by treating a NULL ExitDate as `cur_end + 1 day`
+-- for this formula alone. Bed nights available is `bed_count` (the
+-- same point-in-time snapshot already used for the bubble's own size,
+-- see above) times the number of days in the FY -- a deliberate
+-- simplification assuming the bed count held steady across the whole
+-- period, same as the sibling hmisguru/baltimore repo's own
+-- `inventory.json.py` point-in-time convention, rather than a true
+-- time-weighted HIC figure that tracks every inventory change
+-- mid-year. `utilization_rate` is NULL exactly when `bed_count` is 0
+-- (`SAFE_DIVIDE`'s own zero-denominator behavior) -- the same two
+-- zero-bed projects noted above, where there's nothing to compute a
+-- rate against; the page skips the ring for those rather than showing
+-- a misleading 0%.
 WITH bounds AS (
   SELECT
     @report_start AS cur_start,
@@ -110,6 +136,27 @@ beds AS (
   WHERE InventoryStartDate <= DATE('{{ export_end }}')
     AND (InventoryEndDate IS NULL OR InventoryEndDate >= DATE('{{ export_end }}'))
   GROUP BY ProjectID
+),
+nightly_activity AS (
+  SELECT
+    qp.ProjectID,
+    GREATEST(DATE_DIFF(
+      LEAST(IFNULL(ex.ExitDate, DATE_ADD(b.cur_end, INTERVAL 1 DAY)), DATE_ADD(b.cur_end, INTERVAL 1 DAY)),
+      GREATEST(en.EntryDate, b.cur_start),
+      DAY
+    ), 0) AS nights_in_period
+  FROM wchmiscsv.Enrollment en
+  CROSS JOIN bounds b
+  JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID
+  LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
+  WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
+    AND en.EntryDate <= b.cur_end
+    AND (ex.ExitDate IS NULL OR ex.ExitDate > b.cur_start)
+),
+utilization AS (
+  SELECT ProjectID, SUM(nights_in_period) AS bed_nights_provided
+  FROM nightly_activity
+  GROUP BY ProjectID
 )
 SELECT
   pp.ProjectID AS project_id,
@@ -118,7 +165,10 @@ SELECT
   pp.exited_clients,
   pp.avg_length_of_stay_days,
   pp.pct_exits_to_ph,
-  IFNULL(b.bed_count, 0) AS bed_count
+  IFNULL(b.bed_count, 0) AS bed_count,
+  SAFE_DIVIDE(u.bed_nights_provided, IFNULL(b.bed_count, 0) * (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS utilization_rate
 FROM per_project pp
+CROSS JOIN bounds bnd
 LEFT JOIN beds b ON b.ProjectID = pp.ProjectID
+LEFT JOIN utilization u ON u.ProjectID = pp.ProjectID
 ORDER BY pp.project_type, pp.project_name

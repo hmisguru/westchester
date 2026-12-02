@@ -742,9 +742,16 @@ const DEMOGRAPHICS_CARDS = [
  *
  * No `r` scale range is set explicitly, so a project with zero current
  * beds (a real state confirmed live, not an error -- see the SQL
- * file's own header) renders as a true zero-radius dot rather than an
- * artificially inflated minimum size; its own stroke outline still
- * marks its x/y position so it isn't literally invisible. `title` is a
+ * file's own header) gets no artificially inflated minimum size.
+ * Correction, found live while building the utilization ring below via
+ * a Playwright probe against this exact pinned Plot version: a zero-`r`
+ * row isn't rendered as a true zero-radius (and so invisible-but-
+ * present) `<circle>` as this comment previously claimed -- Plot's dot
+ * mark silently drops the row from the DOM entirely. The two zero-bed
+ * projects are therefore altogether absent from this chart, not merely
+ * invisible at that position; `utilization_rate` is NULL for exactly
+ * these same two rows, so the ring code below already has nothing to
+ * draw for them either way. `title` is a
  * top-level channel (not nested in `tip`), the same "a title channel
  * becomes the ENTIRE tooltip content on a plain, non-composite mark"
  * pattern this file's own earlier box-and-whisker chart used (see
@@ -754,37 +761,136 @@ const DEMOGRAPHICS_CARDS = [
  * exits this FY (confirmed live, as low as 1) -- their own % of exits
  * to permanent housing is then just 0% or 100%, a real small-sample
  * artifact worth surfacing on hover, not a data error. */
+// Utilization progress-arc ring, per explicit follow-up request --
+// counterclockwise, drawn as a second, independent SVG layer on top of
+// Plot's own dot mark rather than through Plot itself (the pinned
+// @observablehq/plot version has no ring/arc mark -- the same "Plot
+// can't draw this layout" situation renderDonut()/renderTreemap()
+// above are already in). x/y use the exact same explicit domain
+// handed to Plot below (so the dots themselves never move), replicated
+// here as a plain linear scale -- confirmed live via a throwaway
+// Playwright probe against this exact pinned Plot version (0.6.19)
+// that its dot mark (a) silently drops any row whose r channel is
+// <= 0 entirely, so a zero-bed project's own per_project row never
+// gets a rendered <circle> at all (nothing to ring around anyway --
+// the same rows whose own utilization_rate is NULL), and (b) renders
+// its surviving circles sorted by DESCENDING r for z-order, not in
+// `rows`' own array order -- so neither "same index as rows" nor
+// "same order Plot drew them in" can be assumed. The dot's own radius
+// is still read back from its real rendered <circle> (matched by
+// nearest x/y, within a sub-pixel epsilon) rather than re-deriving
+// Plot's own default sqrt-radius-range formula by hand, since that
+// formula is undocumented and specific to this pinned version.
+//
+// Counterclockwise from the top: a bare `rotate(-90)` on the arc
+// circle would sweep clockwise (SVG's own circle parametrization
+// direction, unchanged by rotation), so `scale(-1,1)` mirrors it to
+// counterclockwise while leaving the top start point (local x=0)
+// exactly where it was -- worked out by hand before writing this
+// (see CLAUDE.md for the derivation), not guessed and eyeballed.
+function drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, width, plotHeight, xDomain}) {
+  const svgEl = plot.tagName?.toLowerCase() === "svg" ? plot : plot.querySelector(":scope > svg");
+  const dotGroup = svgEl?.querySelector('g[aria-label="dot"]');
+  const dotCircles = dotGroup ? Array.from(dotGroup.querySelectorAll("circle")) : [];
+  if (!svgEl || !dotCircles.length) return;
+
+  const plotWidth = width - marginLeft - marginRight;
+  const [xMin, xMax] = xDomain;
+  const xSpan = xMax - xMin || 1;
+  const scaleX = (v) => marginLeft + ((v - xMin) / xSpan) * plotWidth;
+  const scaleY = (v) => marginTop + (1 - v) * plotHeight;
+
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  };
+  const ringLayer = el("g", {"aria-hidden": "true", "pointer-events": "none"});
+
+  for (const d of rows) {
+    if (d.utilization_rate == null) continue;
+    const cx = scaleX(d.avg_length_of_stay_days);
+    const cy = scaleY(d.pct_exits_to_ph);
+    let nearest = null, bestDist = 0.5;
+    for (const c of dotCircles) {
+      const dist = Math.hypot(+c.getAttribute("cx") - cx, +c.getAttribute("cy") - cy);
+      if (dist < bestDist) { bestDist = dist; nearest = c; }
+    }
+    if (!nearest) continue;
+    const r = +nearest.getAttribute("r");
+    const gapR = r + 2, ringR = r + 5;
+
+    ringLayer.appendChild(el("circle", {cx, cy, r: gapR, fill: "none", stroke: "var(--hl-surface)", "stroke-width": 2}));
+    ringLayer.appendChild(el("circle", {cx, cy, r: ringR, fill: "none", stroke: "var(--hl-border)", "stroke-width": 2.5}));
+
+    const frac = Math.min(d.utilization_rate, 1);
+    const circumference = 2 * Math.PI * ringR;
+    const arcLen = circumference * frac;
+    const arc = el("circle", {
+      cx: 0, cy: 0, r: ringR, fill: "none", stroke: "var(--hl-accent)", "stroke-width": 2.5,
+      "stroke-dasharray": `${arcLen.toFixed(2)} ${(circumference - arcLen).toFixed(2)}`,
+      "stroke-linecap": "butt"
+    });
+    const g = el("g", {transform: `translate(${cx},${cy}) scale(-1,1) rotate(-90)`});
+    g.appendChild(arc);
+    ringLayer.appendChild(g);
+
+    if (d.utilization_rate > 1) {
+      // the arc can't exceed a full circle, so an over-100% project
+      // gets a small dot at the top (its own start point) instead
+      ringLayer.appendChild(el("circle", {cx, cy: cy - ringR, r: 2.2, fill: "var(--hl-accent)"}));
+    }
+  }
+  svgEl.appendChild(ringLayer);
+}
+
 function renderProjectBubbles(rows) {
   if (!rows.length) return empty();
   const fmtDays = integer;
   const pct = d3format(".0%");
   const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
-  const chart = resize((width) => Plot.plot({
-    width,
-    height: 420,
-    marginLeft: 56,
-    marginBottom: 48,
-    grid: true,
-    x: {label: "Average length of stay (days)", tickFormat: fmtDays},
-    y: {label: "% of exits to permanent housing", domain: [0, 1], tickFormat: pct},
-    color: colorScale(types, PROJECT_TYPE_ORDER),
-    marks: [
-      Plot.ruleY([0]),
-      Plot.dot(rows, {
-        x: "avg_length_of_stay_days",
-        y: "pct_exits_to_ph",
-        r: "bed_count",
-        fill: "project_type",
-        stroke: "project_type",
-        fillOpacity: 0.55,
-        strokeWidth: 1.5,
-        title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}`,
-        tip: true
-      })
-    ]
-  }));
+  // Explicit x domain, equal to the data's own exact extent -- the same
+  // value Plot would auto-infer anyway for an unset domain, just made
+  // explicit so drawUtilizationRings() above can replicate Plot's own
+  // linear scale exactly, with zero change to where the dots themselves
+  // land (confirmed live against the pre-ring chart's own screenshots).
+  const xValues = rows.map((r) => r.avg_length_of_stay_days);
+  const xDomain = [Math.min(...xValues), Math.max(...xValues)];
+  const marginLeft = 56, marginTop = 20, marginRight = 20, marginBottom = 48, height = 420;
+  const plotHeight = height - marginTop - marginBottom;
+  const chart = resize((width) => {
+    const plot = Plot.plot({
+      width,
+      height,
+      marginLeft,
+      marginTop,
+      marginRight,
+      marginBottom,
+      grid: true,
+      x: {label: "Average length of stay (days)", domain: xDomain, tickFormat: fmtDays},
+      y: {label: "% of exits to permanent housing", domain: [0, 1], tickFormat: pct},
+      color: colorScale(types, PROJECT_TYPE_ORDER),
+      marks: [
+        Plot.ruleY([0]),
+        Plot.dot(rows, {
+          x: "avg_length_of_stay_days",
+          y: "pct_exits_to_ph",
+          r: "bed_count",
+          fill: "project_type",
+          stroke: "project_type",
+          fillOpacity: 0.55,
+          strokeWidth: 1.5,
+          title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}\nUtilization: ${d.utilization_rate == null ? "n/a (no current beds)" : pct(d.utilization_rate)}`,
+          tip: true
+        })
+      ]
+    });
+    drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, width, plotHeight, xDomain});
+    return plot;
+  });
   return html`<div class="hl-chart-wrap">
-    <p class="hl-chart-note">Each circle is one project; circle area is its own current bed count. Hover a circle for its exact figures, including how many people it exited this fiscal year -- a project with only a handful of completed exits can show a % of exits to permanent housing at or near 0% or 100% from a small sample alone, not a data error.</p>
+    <p class="hl-chart-note">Each circle is one project; circle area is its own current bed count, and the ring around it fills counterclockwise from the top with this fiscal year's bed-night utilization (bed nights provided &divide; bed nights available). A project at or past full capacity rings all the way around, with a small dot marking it's over 100%. Hover a circle for its exact figures, including how many people it exited this fiscal year -- a project with only a handful of completed exits can show a % of exits to permanent housing at or near 0% or 100% from a small sample alone, not a data error. Two projects (one Emergency Shelter, one Transitional Housing) have no current beds and so no ring -- they still show their own position from earlier activity this fiscal year.</p>
     ${chart}
   </div>`;
 }
@@ -796,7 +902,7 @@ const PROJECTS_CARDS = [
     type: "chart",
     span: 12,
     render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
-    description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
+    description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
   }
 ];
 
