@@ -842,7 +842,17 @@ function drawUtilizationRings(plot, rows, {marginLeft, marginTop, marginRight, w
       ringLayer.appendChild(el("circle", {cx, cy: cy - ringR, r: 2.2, fill: "var(--hl-accent)"}));
     }
   }
-  svgEl.appendChild(ringLayer);
+  // Inserted before Plot's own tip group, not appended at the end --
+  // SVG paints later siblings over earlier ones regardless of visual
+  // layering intent, so appending here (found live, per explicit bug
+  // report) drew the ring on top of the hover tooltip Plot's `tip:
+  // true` option already creates. Plot's `g[aria-label="tip"]` exists
+  // in the DOM from the initial render (empty until a hover populates
+  // it), so this insertion point is stable before any hover ever
+  // happens, not dependent on hover timing.
+  const tipGroup = svgEl.querySelector('g[aria-label="tip"]');
+  if (tipGroup) svgEl.insertBefore(ringLayer, tipGroup);
+  else svgEl.appendChild(ringLayer);
 }
 
 function renderProjectBubbles(rows) {
