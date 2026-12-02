@@ -129,11 +129,30 @@
 -- `HouseholdType = 1`. `bed_count` itself (the bubble's own size
 -- encoding) is unchanged by any of this -- only the utilization
 -- calculation's own denominator is affected.
--- `utilization_rate` is NULL exactly when `unit_count` is 0
+-- `utilization_rate` is NULL exactly when `capacity_count` is 0
 -- (`SAFE_DIVIDE`'s own zero-denominator behavior) -- the same two
 -- zero-bed projects noted above also have zero units, so there's still
 -- nothing to compute a rate against; the page skips the ring for those
 -- rather than showing a misleading 0%.
+--
+-- `unit_count`, `avg_households_per_night`, and `avg_people_per_night`
+-- are tooltip-only additions, per explicit follow-up request, and feed
+-- no other part of this chart. `unit_count` is `beds`'s own plain
+-- `SUM(UnitInventory)` -- the raw, unblended figure, distinct from
+-- `capacity_count`'s own HouseholdType-gated hybrid used for the
+-- utilization rate's math, so the tooltip can show both "how many
+-- units this project has" and "what its utilization is computed
+-- against" without conflating the two. `avg_households_per_night` is
+-- `unit_nights_provided` (the same HoH-only sum `utilization_rate`'s
+-- own numerator already uses) divided by days in the FY; it has no
+-- capacity denominator of its own, so it's a plain average occupancy
+-- count, not a rate. `avg_people_per_night` is the same average but
+-- over `person_nights_provided` -- every household member's own
+-- nights, not just the HoH's -- computed by `utilization`'s own
+-- `nightly_activity` rows via an `is_hoh` flag rather than a second,
+-- separately-filtered copy of both `nightly_activity` branches; see
+-- that CTE's own comment for why a real per-person count (not an
+-- estimate from household size) is reliable here.
 WITH bounds AS (
   SELECT
     @report_start AS cur_start,
@@ -191,6 +210,7 @@ beds AS (
   SELECT
     ProjectID,
     SUM(BedInventory) AS bed_count,
+    SUM(UnitInventory) AS unit_count,
     SUM(CASE WHEN HouseholdType = 1 THEN BedInventory ELSE UnitInventory END) AS capacity_count
   FROM wchmiscsv.Inventory
   WHERE InventoryStartDate <= DATE('{{ export_end }}')
@@ -209,13 +229,13 @@ nightly_activity AS (
       LEAST(IFNULL(ex.ExitDate, DATE_ADD(b.cur_end, INTERVAL 1 DAY)), DATE_ADD(b.cur_end, INTERVAL 1 DAY)),
       GREATEST(en.EntryDate, b.cur_start),
       DAY
-    ), 0) AS nights_in_period
+    ), 0) AS nights_in_period,
+    en.RelationshipToHoH = 1 AS is_hoh
   FROM wchmiscsv.Enrollment en
   CROSS JOIN bounds b
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code != 1
   LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
-    AND en.RelationshipToHoH = 1
     AND en.EntryDate <= b.cur_end
     AND (ex.ExitDate IS NULL OR ex.ExitDate > b.cur_start)
 
@@ -243,7 +263,7 @@ nightly_activity AS (
   -- real occupied unit-night; DISTINCT guards a small number of literal
   -- duplicate rows confirmed live (1,583,407 total vs. 1,583,313
   -- distinct pairs CoC-wide, before the HoH restriction).
-  SELECT qp.ProjectID, 1 AS nights_in_period
+  SELECT qp.ProjectID, 1 AS nights_in_period, en.RelationshipToHoH = 1 AS is_hoh
   FROM (
     SELECT DISTINCT s.EnrollmentID, s.DateProvided
     FROM wchmiscsv.Services s
@@ -254,10 +274,21 @@ nightly_activity AS (
   JOIN wchmiscsv.Enrollment en ON en.EnrollmentID = nbn.EnrollmentID
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID AND qp.project_type_code = 1
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
-    AND en.RelationshipToHoH = 1
 ),
 utilization AS (
-  SELECT ProjectID, SUM(nights_in_period) AS unit_nights_provided
+  -- `unit_nights_provided` (HoH-only, feeds `utilization_rate`) and
+  -- `person_nights_provided` (every household member, feeds the
+  -- tooltip's own average-people-in-residence figure) are now computed
+  -- from the SAME underlying nightly rows, per explicit follow-up
+  -- request to surface average households/people in residence on a
+  -- given night -- confirmed live beforehand that non-HoH household
+  -- members are independently tracked with their own ES-NbN bed-night
+  -- records at essentially the same rate as HoH (96.2% vs. 94.8%), so
+  -- a real person-level count is reliable here, not just an estimate.
+  SELECT
+    ProjectID,
+    SUM(IF(is_hoh, nights_in_period, 0)) AS unit_nights_provided,
+    SUM(nights_in_period) AS person_nights_provided
   FROM nightly_activity
   GROUP BY ProjectID
 )
@@ -269,6 +300,9 @@ SELECT
   pp.avg_length_of_stay_days,
   pp.pct_exits_to_ph,
   IFNULL(b.bed_count, 0) AS bed_count,
+  IFNULL(b.unit_count, 0) AS unit_count,
+  SAFE_DIVIDE(u.unit_nights_provided, (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS avg_households_per_night,
+  SAFE_DIVIDE(u.person_nights_provided, (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS avg_people_per_night,
   SAFE_DIVIDE(u.unit_nights_provided, IFNULL(b.capacity_count, 0) * (DATE_DIFF(bnd.cur_end, bnd.cur_start, DAY) + 1)) AS utilization_rate
 FROM per_project pp
 CROSS JOIN bounds bnd
