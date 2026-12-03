@@ -942,6 +942,18 @@ function renderProjectBubbles(rows) {
 // uses elsewhere on this dashboard) -- see that SQL file's own header for
 // why the three rows don't share one population.
 //
+// RESCOPED to single-person adult households only, per explicit request
+// and a hunch that families were distorting the comparison -- confirmed
+// live, and strikingly so: restricting to singles flips the direction of
+// the "% exits to permanent housing" gap (disabled now higher, 11.6% vs.
+// 8.3%, vs. non-disabled higher, 20.4% vs. 17.8%, across all ES clients).
+// The length-of-stay and returns-within-2-years gaps keep their direction
+// but narrow. sql/homeless_equity_gap.sql's own header has the full
+// write-up, including the household-composition CTEs reused from
+// sql/homeless_length_of_stay.sql. This chart no longer shows a mixed
+// population of singles and families -- every number on it is
+// single-adult-household clients only.
+//
 // DISABILITY_COLORS reuses SERIES[3]/SERIES[4] (the dashboard's own
 // validated categorical palette, positions 4 and 5) rather than inventing
 // new hex colors -- a fresh categorical domain (disability status, not
@@ -1048,7 +1060,7 @@ function renderEquityGapChart(rows) {
       <span class="hl-eg-legend-item"><span class="hl-eg-swatch" style=${`background:${DISABILITY_COLORS["Non-disabled"]}`}></span>Non-disabled (${fmtDays(nonDisabledRow.exited_clients)} clients)</span>
       <span class="hl-eg-legend-item"><span class="hl-eg-swatch" style=${`background:${DISABILITY_COLORS["Disabled"]}`}></span>Disabled (${fmtDays(disabledRow.exited_clients)} clients)</span>
     </div>
-    <p class="hl-chart-note">Emergency Shelter only. Each row compares clients with a disabling condition against clients without one, over this fiscal year's own exited-clients population for the top two rows; the bottom row (returned to homelessness) looks at exits from roughly two years ago instead, the only window with a full 2-year look-ahead available -- see "About this data" for why. Clients whose own disability status is unknown, refused, or not collected are excluded from both groups rather than counted as non-disabled.</p>
+    <p class="hl-chart-note">Emergency Shelter clients living in single-person adult households only (no other household members, whether other adults or children). Each row compares clients with a disabling condition against clients without one, over this fiscal year's own exited-clients population for the top two rows; the bottom row (returned to homelessness) looks at exits from roughly two years ago instead, the only window with a full 2-year look-ahead available -- see "About this data" for why. Clients whose own disability status is unknown, refused, or not collected are excluded from both groups rather than counted as non-disabled.</p>
     ${chart}
   </div>`;
 }
@@ -1068,7 +1080,7 @@ const PROJECTS_CARDS = [
     type: "chart",
     span: 12,
     render: (doc) => renderEquityGapChart(widgetRows(doc, "equity_gap", ["All Project Types", "All Household Types"])),
-    description: "Emergency Shelter clients only, compared by disability status: whether a client's own most recent record on file says they have a disabling condition. Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) both use this fiscal year's own exited-clients population, completed stays only -- the same population the Length of Stay tiles and the project bubbles above use. % returned to homelessness within 2 years looks at a different, trailing cohort instead: permanent-housing exits from roughly two years before this fiscal year, the same HUD SPM Measure 2 methodology the dashboard uses elsewhere, since only exits that old have a full 2-year window already in the data to check for a return. Clients whose own disability status is unknown, refused, or not collected are left out of both groups entirely, rather than counted as non-disabled. This chart doesn't respond to the page's own Project Type or Household Type filters -- Household Type is a separate concept from disability status, and narrowing Project Type would defeat a chart that's already scoped to Emergency Shelter specifically."
+    description: "Emergency Shelter clients living in single-person adult households only, compared by disability status: whether a client's own most recent record on file says they have a disabling condition. Scoped to singles, per explicit request, after families with children were found to be distorting -- and for the exits-to-permanent-housing row, reversing the direction of -- the comparison: across all ES clients, non-disabled clients showed a higher % of exits to permanent housing than disabled clients (20.4% vs. 17.8%); restricted to single-adult households, disabled clients are higher instead (11.6% vs. 8.3%). Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) both use this fiscal year's own exited-clients population, completed stays only -- the same population the Length of Stay tiles and the project bubbles above use, further restricted to clients whose own household had exactly one adult and no children as of that enrollment. % returned to homelessness within 2 years looks at a different, trailing cohort instead: permanent-housing exits from roughly two years before this fiscal year, the same HUD SPM Measure 2 methodology the dashboard uses elsewhere, since only exits that old have a full 2-year window already in the data to check for a return -- the single-adult-household restriction is applied to that cohort's own household composition at its own exit, separately from the top two rows. Clients whose own disability status is unknown, refused, or not collected are left out of both groups entirely, rather than counted as non-disabled. This chart doesn't respond to the page's own Project Type or Household Type filters -- Household Type is a separate, coarser concept (it still lumps single adults together with multi-adult households) from this chart's own single-adult-household scoping, and narrowing Project Type would defeat a chart that's already scoped to Emergency Shelter specifically."
   }
 ];
 
