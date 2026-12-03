@@ -926,7 +926,23 @@ function renderProjectBubbles(rows) {
 // "Disability Equity Gap" -- a dumbbell chart (two connected dots per
 // metric) comparing Emergency Shelter use and outcomes between clients
 // with a disabling condition and clients without one, per explicit
-// request. Hand-built SVG, not Plot -- the same "Plot can't draw this
+// request.
+//
+// REMOVED from the Projects tab's own PROJECTS_CARDS array, per explicit
+// follow-up request ("remove the Disability Equity Chart for now, but keep
+// the code in case we use it in future") -- renderEquityGapChart() and the
+// DISABILITY_COLORS/niceCeil() helpers below are unused dead code for now,
+// left fully intact rather than deleted. The loader's own `equity_gap`
+// registration in homelessness.json.py's QUERY_FILES is commented out too
+// (so this query stops running against BigQuery at every build), but
+// sql/homeless_equity_gap.sql itself is untouched. To bring this chart
+// back: uncomment the QUERY_FILES line, and re-add a PROJECTS_CARDS entry
+// with `render: (doc) => renderEquityGapChart(widgetRows(doc, "equity_gap",
+// ["All Project Types", "All Household Types"]))` (full object, including
+// its own description text, is in git history -- see PR #110/#111's own
+// diffs, or this file's history just before this removal).
+//
+// Hand-built SVG, not Plot -- the same "Plot can't draw this
 // layout" situation renderDonut()/renderTreemap()/drawUtilizationRings()
 // above are already in, and a dumbbell has no Plot mark to begin with.
 // sql/homeless_equity_gap.sql's own header documents the full population:
@@ -1073,15 +1089,15 @@ const PROJECTS_CARDS = [
     span: 12,
     render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
     description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
-  },
-  {
-    id: "disability-equity-gap",
-    name: "Disability Equity Gap",
-    type: "chart",
-    span: 12,
-    render: (doc) => renderEquityGapChart(widgetRows(doc, "equity_gap", ["All Project Types", "All Household Types"])),
-    description: "Emergency Shelter clients living in single-person adult households only, compared by disability status: whether a client's own most recent record on file says they have a disabling condition. Scoped to singles, per explicit request, after families with children were found to be distorting -- and for the exits-to-permanent-housing row, reversing the direction of -- the comparison: across all ES clients, non-disabled clients showed a higher % of exits to permanent housing than disabled clients (20.4% vs. 17.8%); restricted to single-adult households, disabled clients are higher instead (11.6% vs. 8.3%). Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) both use this fiscal year's own exited-clients population, completed stays only -- the same population the Length of Stay tiles and the project bubbles above use, further restricted to clients whose own household had exactly one adult and no children as of that enrollment. % returned to homelessness within 2 years looks at a different, trailing cohort instead: permanent-housing exits from roughly two years before this fiscal year, the same HUD SPM Measure 2 methodology the dashboard uses elsewhere, since only exits that old have a full 2-year window already in the data to check for a return -- the single-adult-household restriction is applied to that cohort's own household composition at its own exit, separately from the top two rows. Clients whose own disability status is unknown, refused, or not collected are left out of both groups entirely, rather than counted as non-disabled. This chart doesn't respond to the page's own Project Type or Household Type filters -- Household Type is a separate, coarser concept (it still lumps single adults together with multi-adult households) from this chart's own single-adult-household scoping, and narrowing Project Type would defeat a chart that's already scoped to Emergency Shelter specifically."
   }
+  // "disability-equity-gap" card removed here, per explicit request ("remove
+  // the Disability Equity Chart for now, but keep the code in case we use it
+  // in future") -- renderEquityGapChart()/DISABILITY_COLORS/niceCeil() above
+  // are untouched and still fully defined, just no longer wired into this
+  // array, so the Projects tab no longer renders the chart. Re-add the card
+  // object (removed from here, full text still in git history / PR #110's
+  // own diff) to bring it back; see this file's own CLAUDE.md section for
+  // the loader-side `equity_gap` entry that also needs uncommenting.
 ];
 
 const OVERVIEW_CARDS = [

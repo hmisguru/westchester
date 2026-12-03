@@ -69,7 +69,15 @@ QUERY_FILES = {
     "age": "homeless_age.sql",
     # Projects tab
     "project_bubbles": "homeless_project_bubbles.sql",
-    "equity_gap": "homeless_equity_gap.sql",
+    # "equity_gap": "homeless_equity_gap.sql", -- Disability Equity Gap chart
+    # removed from the Projects tab per explicit request ("remove it for now,
+    # keep the code in case we use it in future"); commented out rather than
+    # deleted so this query (161 distinct BigQuery queries across the 16
+    # filter combinations) doesn't keep running at every build for a chart
+    # nothing renders. sql/homeless_equity_gap.sql and homelessness.js's own
+    # renderEquityGapChart()/DISABILITY_COLORS/niceCeil() are untouched --
+    # uncomment this line and re-add the PROJECTS_CARDS entry in
+    # homelessness.js to bring the chart back.
 }
 
 
