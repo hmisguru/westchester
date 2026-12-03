@@ -69,6 +69,7 @@ QUERY_FILES = {
     "age": "homeless_age.sql",
     # Projects tab
     "project_bubbles": "homeless_project_bubbles.sql",
+    "equity_gap": "homeless_equity_gap.sql",
 }
 
 
