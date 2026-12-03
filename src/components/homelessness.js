@@ -923,6 +923,136 @@ function renderProjectBubbles(rows) {
   </div>`;
 }
 
+// "Disability Equity Gap" -- a dumbbell chart (two connected dots per
+// metric) comparing Emergency Shelter use and outcomes between clients
+// with a disabling condition and clients without one, per explicit
+// request. Hand-built SVG, not Plot -- the same "Plot can't draw this
+// layout" situation renderDonut()/renderTreemap()/drawUtilizationRings()
+// above are already in, and a dumbbell has no Plot mark to begin with.
+// sql/homeless_equity_gap.sql's own header documents the full population:
+// Emergency Shelter only (not TH or Street Outreach), each person's own
+// `DisablingCondition` on their representative ES enrollment this FY
+// (excluding the small number of clients whose own answer is unknown/
+// refused/not collected from BOTH groups, rather than silently folding
+// them into "non-disabled"). Two of the three rows (average length of
+// stay, % of exits to permanent housing) share this FY's own exited-
+// clients population; the third (% returned to homelessness within 2
+// years) is a different, trailing-window cohort (exits from roughly two
+// years ago, the same HUD SPM Measure 2 shape sql/m2_returns.sql already
+// uses elsewhere on this dashboard) -- see that SQL file's own header for
+// why the three rows don't share one population.
+//
+// DISABILITY_COLORS reuses SERIES[3]/SERIES[4] (the dashboard's own
+// validated categorical palette, positions 4 and 5) rather than inventing
+// new hex colors -- a fresh categorical domain (disability status, not
+// project type), so starting past PROJECT_TYPE_ORDER's own SERIES[0..2]
+// avoids any visual collision if this chart and a project-type chart are
+// ever shown side by side.
+const DISABILITY_COLORS = { "Non-disabled": SERIES[3], "Disabled": SERIES[4] };
+
+// A "nice" round ceiling above `value` (1/2/5 x a power of ten) for a
+// row's own axis max -- plain re-implementation of the classic d3-scale
+// "nice" rounding, since this chart has no d3 scale import to reuse.
+function niceCeil(value) {
+  if (value <= 0) return 10;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
+  const normalized = value / magnitude;
+  const niceNormalized = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return niceNormalized * magnitude;
+}
+
+function renderEquityGapChart(rows) {
+  if (rows.length < 2) return empty();
+  const pct = d3format(".0%");
+  const fmtDays = integer;
+  const disabledRow = rows.find((r) => r.is_disabled);
+  const nonDisabledRow = rows.find((r) => !r.is_disabled);
+  if (!disabledRow || !nonDisabledRow) return empty();
+
+  const metrics = [
+    {
+      label: "Average length of stay (days)", unit: "days",
+      disabled: disabledRow.avg_length_of_stay_days, nonDisabled: nonDisabledRow.avg_length_of_stay_days,
+      max: niceCeil(Math.max(disabledRow.avg_length_of_stay_days, nonDisabledRow.avg_length_of_stay_days))
+    },
+    {
+      label: "Exits to permanent housing", unit: "%",
+      disabled: disabledRow.pct_exits_to_ph * 100, nonDisabled: nonDisabledRow.pct_exits_to_ph * 100,
+      max: niceCeil(Math.max(disabledRow.pct_exits_to_ph, nonDisabledRow.pct_exits_to_ph) * 100)
+    },
+    {
+      label: "Returned to homelessness within 2 years", unit: "%",
+      disabled: disabledRow.pct_returns_within_2yr * 100, nonDisabled: nonDisabledRow.pct_returns_within_2yr * 100,
+      max: niceCeil(Math.max(disabledRow.pct_returns_within_2yr, nonDisabledRow.pct_returns_within_2yr) * 100)
+    }
+  ];
+
+  const fmt = (v, unit) => unit === "days" ? `${fmtDays(Math.round(v))}d` : `${Math.round(v)}%`;
+
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    return n;
+  };
+
+  const chart = resize((width) => {
+    const W = width, H = 260;
+    const M = { top: 10, right: 16, bottom: 10, left: 16 };
+    const rowH = (H - M.top - M.bottom) / metrics.length;
+    const plotW = W - M.left - M.right;
+    const axisX0 = M.left, axisX1 = W - M.right;
+
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "hl-equity-gap-svg" });
+
+    metrics.forEach((m, i) => {
+      const rowTop = M.top + i * rowH;
+      const axisY = rowTop + rowH - 18;
+      const scaleX = (v) => axisX0 + (v / m.max) * plotW;
+
+      svg.appendChild(el("text", { class: "hl-eg-row-label", x: axisX0, y: rowTop + 14 }, m.label));
+      svg.appendChild(el("line", { class: "hl-eg-axis-line", x1: axisX0, x2: axisX1, y1: axisY, y2: axisY }));
+      [0, m.max / 2, m.max].forEach((t) => {
+        const x = scaleX(t);
+        svg.appendChild(el("line", { class: "hl-eg-axis-line", x1: x, x2: x, y1: axisY - 3, y2: axisY + 3 }));
+        svg.appendChild(el("text", {
+          class: "hl-eg-axis-tick", x, y: axisY + 15,
+          "text-anchor": t === 0 ? "start" : t === m.max ? "end" : "middle"
+        }, (t === 0 ? "0" : Math.round(t)) + (t === m.max ? (m.unit === "days" ? "d" : "%") : "")));
+      });
+
+      const xNonDisabled = scaleX(m.nonDisabled), xDisabled = scaleX(m.disabled);
+      const dotY = axisY - 16;
+      svg.appendChild(el("line", {
+        class: "hl-eg-connector", x1: Math.min(xNonDisabled, xDisabled), x2: Math.max(xNonDisabled, xDisabled), y1: dotY, y2: dotY
+      }));
+      svg.appendChild(el("circle", { cx: xNonDisabled, cy: dotY, r: 6, fill: DISABILITY_COLORS["Non-disabled"] }))
+        .appendChild(el("title", {}, `Non-disabled -- ${m.label}: ${fmt(m.nonDisabled, m.unit)}`));
+      svg.appendChild(el("circle", { cx: xDisabled, cy: dotY, r: 6, fill: DISABILITY_COLORS["Disabled"] }))
+        .appendChild(el("title", {}, `Disabled -- ${m.label}: ${fmt(m.disabled, m.unit)}`));
+
+      svg.appendChild(el("text", {
+        class: "hl-eg-value-label", x: xDisabled, y: dotY - 11, "text-anchor": "middle", fill: DISABILITY_COLORS["Disabled"]
+      }, fmt(m.disabled, m.unit)));
+      svg.appendChild(el("text", {
+        class: "hl-eg-value-label", x: xNonDisabled, y: dotY - 11, "text-anchor": "middle", fill: DISABILITY_COLORS["Non-disabled"]
+      }, fmt(m.nonDisabled, m.unit)));
+    });
+
+    return svg;
+  });
+
+  return html`<div class="hl-chart-wrap">
+    <div class="hl-eg-legend">
+      <span class="hl-eg-legend-item"><span class="hl-eg-swatch" style=${`background:${DISABILITY_COLORS["Non-disabled"]}`}></span>Non-disabled (${fmtDays(nonDisabledRow.exited_clients)} clients)</span>
+      <span class="hl-eg-legend-item"><span class="hl-eg-swatch" style=${`background:${DISABILITY_COLORS["Disabled"]}`}></span>Disabled (${fmtDays(disabledRow.exited_clients)} clients)</span>
+    </div>
+    <p class="hl-chart-note">Emergency Shelter only. Each row compares clients with a disabling condition against clients without one, over this fiscal year's own exited-clients population for the top two rows; the bottom row (returned to homelessness) looks at exits from roughly two years ago instead, the only window with a full 2-year look-ahead available -- see "About this data" for why. Clients whose own disability status is unknown, refused, or not collected are excluded from both groups rather than counted as non-disabled.</p>
+    ${chart}
+  </div>`;
+}
+
 const PROJECTS_CARDS = [
   {
     id: "project-bubbles",
@@ -931,6 +1061,14 @@ const PROJECTS_CARDS = [
     span: 12,
     render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
     description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
+  },
+  {
+    id: "disability-equity-gap",
+    name: "Disability Equity Gap",
+    type: "chart",
+    span: 12,
+    render: (doc) => renderEquityGapChart(widgetRows(doc, "equity_gap", ["All Project Types", "All Household Types"])),
+    description: "Emergency Shelter clients only, compared by disability status: whether a client's own most recent record on file says they have a disabling condition. Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) both use this fiscal year's own exited-clients population, completed stays only -- the same population the Length of Stay tiles and the project bubbles above use. % returned to homelessness within 2 years looks at a different, trailing cohort instead: permanent-housing exits from roughly two years before this fiscal year, the same HUD SPM Measure 2 methodology the dashboard uses elsewhere, since only exits that old have a full 2-year window already in the data to check for a return. Clients whose own disability status is unknown, refused, or not collected are left out of both groups entirely, rather than counted as non-disabled. This chart doesn't respond to the page's own Project Type or Household Type filters -- Household Type is a separate concept from disability status, and narrowing Project Type would defeat a chart that's already scoped to Emergency Shelter specifically."
   }
 ];
 

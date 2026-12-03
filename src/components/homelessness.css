@@ -87,6 +87,19 @@ html[data-theme="dark"] .hl-los-tile-value { color: #ffffff; }
    illegibility on a narrow viewport -- this horizontal-scroll fallback is
    what lets it do that without overflowing the card. */
 .hl-sankey-scroll { overflow-x: auto; }
+
+/* Disability Equity Gap dumbbell chart (renderEquityGapChart in
+   homelessness.js) -- hand-built SVG, so its own text/line colors are set
+   here via theme tokens rather than through Plot. */
+.hl-eg-legend { display: flex; gap: 18px; margin-bottom: 10px; font-size: 13px; color: var(--hl-muted); }
+.hl-eg-legend-item { display: flex; align-items: center; gap: 6px; }
+.hl-eg-swatch { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.hl-equity-gap-svg { width: 100%; height: auto; overflow: visible; }
+.hl-eg-row-label { fill: currentColor; font-size: 12.5px; font-weight: 600; }
+.hl-eg-axis-tick { fill: var(--hl-muted); font-size: 10px; }
+.hl-eg-axis-line { stroke: var(--hl-border); stroke-width: 1; }
+.hl-eg-connector { stroke: var(--hl-border); stroke-width: 2; }
+.hl-eg-value-label { font-size: 11px; font-weight: 600; }
 .hl-donut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 20px; }
 .hl-donut-legend { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .hl-donut-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
