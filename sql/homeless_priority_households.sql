@@ -22,7 +22,7 @@
 -- aggregate the 4 characteristics themselves; `person_flags` (below)
 -- computes those directly per person instead.
 --
--- 7 indicators, each a person's own characteristic as of their own
+-- 9 indicators, each a person's own characteristic as of their own
 -- representative enrollment's own reference date (the same `rep.EntryDate`
 -- used throughout this dashboard for age math and "most recent record as
 -- of" lookups):
@@ -65,6 +65,26 @@
 --                             DisablingCondition at all) -- this switch
 --                             roughly doubled this row's own count (708 ->
 --                             1,393 current FY; 490 -> 1,445 previous FY).
+--   Persons with Serious
+--   Mental Illness         -- the person's own most recent
+--                             wchmiscsv.Disabilities response for
+--                             DisabilityType 9 (Mental Health Disorder,
+--                             HUD 2.07.2) as of the reference date is Yes
+--                             -- per explicit request, added on the line
+--                             below Disabled, based on "those with a
+--                             reported mental health condition." Reuses
+--                             `disability_latest` (already computed below
+--                             for Co-occurring Disorders) rather than a
+--                             separate lookup -- this row is exactly that
+--                             CTE's own DisabilityType = 9 check standalone,
+--                             with no Substance Use Disorder requirement.
+--                             Not a guaranteed subset or superset of
+--                             Disabled -- Disabled reads
+--                             Enrollment.DisablingCondition directly, a
+--                             different field on file than this row's own
+--                             Disabilities-table lookup (same two-sources-
+--                             disagree situation this file's own Disabled
+--                             bullet above already documents).
 --   Persons with Co-occurring
 --   Disorders              -- the person's own most recent response is Yes
 --                             for BOTH DisabilityType 9 (Mental Health
@@ -134,6 +154,39 @@
 --                             this same measure ("counts if its set is
 --                             anything other than 'No history of domestic
 --                             violence reported'").
+--   Youth (18 - 24)        -- the person is their own household's Head of
+--                             Household (Enrollment.RelationshipToHoH = 1
+--                             on their own representative enrollment) AND
+--                             is 18 to 24 (inclusive) as of a DIFFERENT
+--                             reference date than every other row in this
+--                             file: their own most recent exit date on
+--                             that representative enrollment if they've
+--                             exited, or, if they're still active, the
+--                             fiscal year's own end date -- per explicit
+--                             request ("aged 18 to 24 as of their most
+--                             recent exit date or, if still active, the
+--                             end of FY2026 (9/30/26)"), added on the line
+--                             above Parenting Youth. `rep` now carries the
+--                             representative enrollment's own ExitDate
+--                             (added to active_enrollments/rep for this
+--                             row alone -- no other row needed it) so
+--                             `age_ref_date` can be
+--                             `COALESCE(r.ExitDate, r.period_end)`: an
+--                             exited enrollment ages at its own exit, a
+--                             still-active one ages at that period's own
+--                             end (Current FY's period_end is 9/30/26, the
+--                             literal date named in the request; Previous
+--                             FY's own end ages its own still-active
+--                             people the same way, for the Previous FY
+--                             column). No pregnancy/children condition
+--                             like Parenting Youth below -- this row is
+--                             just age + HoH status, nothing else. Not a
+--                             guaranteed subset or superset of Parenting
+--                             Youth (different reference date -- exit/
+--                             period-end here vs. EntryDate there -- and
+--                             no under-25/pregnancy/children requirement
+--                             here), though the two will often overlap in
+--                             practice.
 --   Parenting Youth        -- the person is their own household's Head of
 --                             Household (Enrollment.RelationshipToHoH = 1
 --                             on their own representative enrollment),
@@ -186,7 +239,7 @@ qualifying_projects AS (
 active_enrollments AS (
   SELECT en.EnrollmentID, en.PersonalID, en.HouseholdID, en.EntryDate, en.RelationshipToHoH,
     en.DisablingCondition, en.DateToStreetESSH, en.TimesHomelessPastThreeYears, en.MonthsHomelessPastThreeYears,
-    qp.project_type, pe.period, pe.period_end
+    ex.ExitDate, qp.project_type, pe.period, pe.period_end
   FROM wchmiscsv.Enrollment en
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID
   LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
@@ -201,10 +254,10 @@ active_enrollments AS (
 ),
 rep AS (
   SELECT PersonalID, period, project_type, HouseholdID, EntryDate, RelationshipToHoH,
-    DisablingCondition, DateToStreetESSH, TimesHomelessPastThreeYears, MonthsHomelessPastThreeYears, period_end
+    DisablingCondition, DateToStreetESSH, TimesHomelessPastThreeYears, MonthsHomelessPastThreeYears, ExitDate, period_end
   FROM (
     SELECT PersonalID, period, project_type, HouseholdID, EntryDate, RelationshipToHoH,
-      DisablingCondition, DateToStreetESSH, TimesHomelessPastThreeYears, MonthsHomelessPastThreeYears, period_end,
+      DisablingCondition, DateToStreetESSH, TimesHomelessPastThreeYears, MonthsHomelessPastThreeYears, ExitDate, period_end,
       ROW_NUMBER() OVER (PARTITION BY PersonalID, period, project_type ORDER BY EntryDate DESC, EnrollmentID DESC) AS rn
     FROM active_enrollments
   )
@@ -275,7 +328,7 @@ pregnancy_latest AS (
   )
   WHERE rn = 1
 ),
--- The 7 characteristics, computed per person (the representative person
+-- The 9 characteristics, computed per person (the representative person
 -- themselves, from `rep` directly) rather than aggregated across their
 -- household -- see this file's own header for why.
 person_flags AS (
@@ -313,6 +366,15 @@ person_flags AS (
       SELECT 1 FROM disability_latest dl
       WHERE dl.PersonalID = r.PersonalID AND dl.DisabilityType = 10 AND dl.InformationDate <= r.EntryDate AND dl.DisabilityResponse = 1
     )) AS is_co_occurring,
+    -- DisabilityType 9 (Mental Health Disorder) alone, as of this same
+    -- reference date -- exactly the first half of is_co_occurring's own
+    -- two-part check above, standalone with no Substance Use Disorder
+    -- requirement. See this file's own header for why this isn't
+    -- guaranteed to line up with is_disabled (different source field).
+    EXISTS (
+      SELECT 1 FROM disability_latest dl
+      WHERE dl.PersonalID = r.PersonalID AND dl.DisabilityType = 9 AND dl.InformationDate <= r.EntryDate AND dl.DisabilityResponse = 1
+    ) AS is_mental_illness,
     -- Adult (18+), their own most recent DisablingCondition = 1, and
     -- either continuously homeless 12+ months in their current episode
     -- (DateToStreetESSH) or 4+ episodes in the past 3 years cumulatively
@@ -339,6 +401,24 @@ person_flags AS (
       SELECT 1 FROM dv_latest dv
       WHERE dv.PersonalID = r.PersonalID AND dv.InformationDate <= r.EntryDate AND dv.DomesticViolenceSurvivor = 1
     ) AS is_dv_survivor,
+    -- Head of Household, 18-24 inclusive as of a DIFFERENT reference date
+    -- than every other row in this file: their own most recent exit date
+    -- on this representative enrollment if they've exited, or, if still
+    -- active, this period's own end date -- see this file's own header
+    -- for the full rationale. No pregnancy/children condition, unlike
+    -- Parenting Youth below.
+    (
+      r.RelationshipToHoH = 1
+      AND CASE
+        WHEN cl.DOB IS NULL THEN NULL
+        ELSE DATE_DIFF(COALESCE(r.ExitDate, r.period_end), cl.DOB, YEAR)
+          - IF(
+              EXTRACT(MONTH FROM cl.DOB) * 100 + EXTRACT(DAY FROM cl.DOB)
+                > EXTRACT(MONTH FROM COALESCE(r.ExitDate, r.period_end)) * 100 + EXTRACT(DAY FROM COALESCE(r.ExitDate, r.period_end)),
+              1, 0
+            )
+      END BETWEEN 18 AND 24
+    ) AS is_youth_18_24,
     -- Head of Household, under 25 as of the reference date, AND (pregnant
     -- OR has a household member under 18 as of that date) -- "children
     -- enrolled with them" reuses household_members' own per-member age
@@ -394,13 +474,15 @@ filtered AS (
   WHERE ('{{ filters.household_type }}' = 'All Household Types' OR c.household_type = '{{ filters.household_type }}')
 ),
 scoped_flags AS (
-  SELECT f.period, pf.PersonalID, pf.is_senior, pf.is_veteran, pf.is_disabled, pf.is_co_occurring, pf.is_chronically_homeless, pf.is_dv_survivor, pf.is_parenting_youth
+  SELECT f.period, pf.PersonalID, pf.is_senior, pf.is_veteran, pf.is_disabled, pf.is_mental_illness, pf.is_co_occurring, pf.is_chronically_homeless, pf.is_dv_survivor, pf.is_youth_18_24, pf.is_parenting_youth
   FROM filtered f
   JOIN person_flags pf ON pf.PersonalID = f.PersonalID AND pf.period = f.period AND pf.project_type = f.project_type
 )
 SELECT period, 'Age 55+' AS indicator, COUNT(DISTINCT PersonalID) AS persons FROM scoped_flags WHERE is_senior GROUP BY period
 UNION ALL
 SELECT period, 'Disabled', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_disabled GROUP BY period
+UNION ALL
+SELECT period, 'Persons with Serious Mental Illness', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_mental_illness GROUP BY period
 UNION ALL
 SELECT period, 'Persons with Co-occurring Disorders', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_co_occurring GROUP BY period
 UNION ALL
@@ -409,6 +491,8 @@ UNION ALL
 SELECT period, 'Veterans', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_veteran GROUP BY period
 UNION ALL
 SELECT period, 'DV Survivors', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_dv_survivor GROUP BY period
+UNION ALL
+SELECT period, 'Youth (18 - 24)', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_youth_18_24 GROUP BY period
 UNION ALL
 SELECT period, 'Parenting Youth', COUNT(DISTINCT PersonalID) FROM scoped_flags WHERE is_parenting_youth GROUP BY period
 ORDER BY period, indicator
