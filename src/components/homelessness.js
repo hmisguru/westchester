@@ -222,7 +222,12 @@ function renderFlowChart(rows) {
  * Previous FY data at all (not currently possible for SO/ES/TH, which all
  * have real activity in both periods, but handled rather than assumed)
  * shows its own Current FY figures with no change line, rather than a
- * misleading comparison against nothing. */
+ * misleading comparison against nothing.
+ *
+ * `changeNote()`'s own wording was refined on explicit follow-up: no +/-
+ * sign (the arrow already carries direction) and no "d" unit suffix, and
+ * "vs. previous FY" reworded to "since previous year" -- e.g. "▲ 23
+ * since previous year" rather than the original "▲ +23d vs. previous FY". */
 function renderLengthOfStayTiles(rows) {
   if (!rows.length) return empty();
   const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
@@ -234,7 +239,7 @@ function renderLengthOfStayTiles(rows) {
   const changeNote = (cur, prev) => {
     const diff = cur - prev;
     const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "●";
-    return html`<span class="hl-los-tile-change">${arrow} ${diff >= 0 ? "+" : "−"}${round(Math.abs(diff))}d vs. previous FY</span>`;
+    return html`<span class="hl-los-tile-change">${arrow} ${round(Math.abs(diff))} since previous year</span>`;
   };
   return html`<div class="hl-los-tiles">${types.map((t) => {
     const curValues = rows.filter((r) => r.period === "Current FY" && r.project_type === t).map((r) => r.length_of_stay_days);
