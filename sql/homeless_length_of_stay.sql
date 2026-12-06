@@ -1,40 +1,52 @@
 -- Hand-written, NOT generated from a wcdash YAML -- feeds the Homeless
--- dashboard's Overview tab "Length of Stay by Project Type" box-and-
--- whisker chart, per explicit request. Same report universe, Active
--- Clients convention, and project-type definitions as every other
--- sql/homeless_*.sql file (see sql/homeless_reach.sql's own header) --
--- Current FY only, since a box plot is a single-snapshot distribution,
--- not a current-vs-previous comparison the way the QoQ tables are (same
--- posture as the Age/Race pies on the Demographics tab, which are also
--- Current FY only).
+-- dashboard's Overview tab "Length of Stay by Project Type" tiles. Same
+-- report universe, Active Clients convention, and project-type
+-- definitions as every other sql/homeless_*.sql file (see
+-- sql/homeless_reach.sql's own header).
 --
--- One row per person per project type they're active in this FY, using
--- the same per-(PersonalID, project_type) representative-enrollment
--- dedup sql/homeless_sankey.sql's own `rep` CTE already uses, for the
--- same reason: under "All Project Types," a person active in both
--- Street Outreach and Emergency Shelter this FY must contribute to BOTH
--- project types' own boxes, not just whichever enrollment started most
--- recently overall.
+-- RESCOPED from Current FY only to Current vs. Previous FY, per explicit
+-- request: "add year over year change in days for the median and
+-- averages days in SO, ES, and TH." This reverses the file's own
+-- original posture ("a box plot is a single-snapshot distribution, not
+-- a current-vs-previous comparison the way the QoQ tables are") -- the
+-- tiles that replaced the box plot (see this file's own history further
+-- down) can show a YoY change even though a single-FY box plot couldn't
+-- usefully have. Long format now (one row per person per project type
+-- PER PERIOD), the same `periods` CTE shape and Current/Previous FY
+-- naming every QoQ-style `sql/homeless_*.sql` file in this dashboard
+-- already uses (e.g. sql/homeless_priority_households.sql) -- `rep` is
+-- now partitioned by (PersonalID, project_type, period), one level
+-- finer than before, since the same person's own representative
+-- enrollment for a project type can differ between the two periods.
 --
--- Per an explicit follow-up request, this is scoped to EXITED clients
--- with a COMPLETED stay only -- still-enrolled people (no ExitDate yet)
--- are excluded entirely rather than contributing their stay-so-far
--- through the fiscal year's end, which an earlier version of this chart
--- did (see PR #93/#94 for that shape, and the box's own description/
--- chart notes before this change). `active_enrollments`' own exit test
--- already requires `ExitDate > cur_start`, which is false for a NULL
--- `ExitDate` in BigQuery, so simply dropping the old `ExitDate IS NULL
--- OR` branch below is enough to exclude every still-enrolled enrollment
--- with no extra IS NOT NULL check needed. `length_of_stay_days` is then
--- a plain `DATE_DIFF(ExitDate, EntryDate)` -- no fiscal-year-end cap is
--- needed any more, since every remaining row has a real exit date and
--- a genuinely completed stay. A person whose own exit happened after
--- this fiscal year already closed (the Active Clients test has no upper
--- bound on `ExitDate`) still counts, with their own real, full completed
--- length -- deliberately kept, to stay consistent with the same "Active
--- Clients" population test every other `sql/homeless_*.sql` file in
--- this dashboard reuses unchanged (only the still-enrolled branch was
--- removed, not the population definition itself).
+-- One row per person per project type they're active in PER PERIOD,
+-- using the same per-(PersonalID, project_type) representative-
+-- enrollment dedup sql/homeless_sankey.sql's own `rep` CTE already uses,
+-- for the same reason: under "All Project Types," a person active in
+-- both Street Outreach and Emergency Shelter this FY must contribute to
+-- BOTH project types' own tiles, not just whichever enrollment started
+-- most recently overall.
+--
+-- Scoped to EXITED clients with a COMPLETED stay only, per an earlier
+-- explicit follow-up request (kept unchanged by this rescoping) --
+-- still-enrolled people (no ExitDate yet) are excluded entirely rather
+-- than contributing their stay-so-far through the period's own end,
+-- which an earlier version of this chart did (see PR #93/#94 for that
+-- shape, and the tiles' own description/chart notes before that change).
+-- `active_enrollments`' own exit test already requires
+-- `ExitDate > period_start`, which is false for a NULL `ExitDate` in
+-- BigQuery, so simply omitting an `ExitDate IS NULL OR` branch is enough
+-- to exclude every still-enrolled enrollment with no extra IS NOT NULL
+-- check needed. `length_of_stay_days` is then a plain
+-- `DATE_DIFF(ExitDate, EntryDate)` -- no period-end cap is needed, since
+-- every remaining row has a real exit date and a genuinely completed
+-- stay. A person whose own exit happened after their own period already
+-- closed (the Active Clients test has no upper bound on `ExitDate`)
+-- still counts, with their own real, full completed length -- deliberately
+-- kept, to stay consistent with the same "Active Clients" population
+-- test every other sql/homeless_*.sql file in this dashboard reuses
+-- unchanged (only the still-enrolled branch was ever removed, not the
+-- population definition itself).
 --
 -- `GREATEST(..., 0)` in the final SELECT guards against the same genuine
 -- HMIS data irregularity sql/homeless_reach.sql's own header documents
@@ -51,7 +63,14 @@
 WITH bounds AS (
   SELECT
     @report_start AS cur_start,
-    DATE_SUB(DATE_ADD(@report_start, INTERVAL 1 YEAR), INTERVAL 1 DAY) AS cur_end
+    DATE_SUB(DATE_ADD(@report_start, INTERVAL 1 YEAR), INTERVAL 1 DAY) AS cur_end,
+    DATE_SUB(@report_start, INTERVAL 1 YEAR) AS prev_start,
+    DATE_SUB(@report_start, INTERVAL 1 DAY) AS prev_end
+),
+periods AS (
+  SELECT 'Previous FY' AS period, prev_start AS period_start, prev_end AS period_end FROM bounds
+  UNION ALL
+  SELECT 'Current FY', cur_start, cur_end FROM bounds
 ),
 qualifying_projects AS (
   SELECT
@@ -70,29 +89,29 @@ qualifying_projects AS (
     END = '{{ filters.project_type }}')
 ),
 active_enrollments AS (
-  SELECT en.EnrollmentID, en.PersonalID, en.HouseholdID, en.EntryDate, ex.ExitDate, qp.project_type
+  SELECT en.EnrollmentID, en.PersonalID, en.HouseholdID, en.EntryDate, ex.ExitDate, qp.project_type, pe.period, pe.period_start, pe.period_end
   FROM wchmiscsv.Enrollment en
-  CROSS JOIN bounds b
+  CROSS JOIN periods pe
   JOIN qualifying_projects qp ON en.ProjectID = qp.ProjectID
   LEFT JOIN wchmiscsv.Exit ex ON en.EnrollmentID = ex.EnrollmentID
   WHERE (en.EnrollmentCoC = 'NY-604' OR en.EnrollmentCoC IS NULL)
-    AND en.EntryDate <= b.cur_end
+    AND en.EntryDate <= pe.period_end
     AND (
-      (qp.project_type = 'Street Outreach' AND ex.ExitDate > b.cur_start)
-      OR (qp.project_type != 'Street Outreach' AND ex.ExitDate > b.cur_start AND ex.ExitDate > en.EntryDate)
+      (qp.project_type = 'Street Outreach' AND ex.ExitDate > pe.period_start)
+      OR (qp.project_type != 'Street Outreach' AND ex.ExitDate > pe.period_start AND ex.ExitDate > en.EntryDate)
     )
 ),
 rep AS (
-  SELECT PersonalID, project_type, HouseholdID, EntryDate, ExitDate FROM (
-    SELECT PersonalID, project_type, HouseholdID, EntryDate, ExitDate,
-      ROW_NUMBER() OVER (PARTITION BY PersonalID, project_type ORDER BY EntryDate DESC, EnrollmentID DESC) AS rn
+  SELECT PersonalID, project_type, period, HouseholdID, EntryDate, ExitDate FROM (
+    SELECT PersonalID, project_type, period, HouseholdID, EntryDate, ExitDate,
+      ROW_NUMBER() OVER (PARTITION BY PersonalID, project_type, period ORDER BY EntryDate DESC, EnrollmentID DESC) AS rn
     FROM active_enrollments
   )
   WHERE rn = 1
 ),
 household_members AS (
   SELECT
-    r.PersonalID AS rep_person, r.project_type, r.HouseholdID,
+    r.PersonalID AS rep_person, r.project_type, r.period, r.HouseholdID,
     cl.PersonalID AS member_person,
     CASE
       WHEN cl.DOB IS NULL THEN NULL
@@ -116,15 +135,15 @@ household_members AS (
     )
 ),
 household_ages AS (
-  SELECT rep_person, project_type, HouseholdID,
+  SELECT rep_person, project_type, period, HouseholdID,
     COUNTIF(age IS NOT NULL AND age >= 18) AS adult_cnt,
     COUNTIF(age IS NOT NULL AND age < 18) AS child_cnt
   FROM household_members
-  GROUP BY rep_person, project_type, HouseholdID
+  GROUP BY rep_person, project_type, period, HouseholdID
 ),
 classified AS (
   SELECT
-    r.PersonalID, r.project_type, r.EntryDate, r.ExitDate,
+    r.PersonalID, r.project_type, r.period, r.EntryDate, r.ExitDate,
     CASE
       WHEN ha.adult_cnt > 0 AND ha.child_cnt = 0 THEN 'Adults Only'
       WHEN ha.adult_cnt > 0 AND ha.child_cnt > 0 THEN 'Families with Children'
@@ -132,9 +151,10 @@ classified AS (
       ELSE 'Unknown Household Type'
     END AS household_type
   FROM rep r
-  LEFT JOIN household_ages ha ON ha.rep_person = r.PersonalID AND ha.project_type = r.project_type
+  LEFT JOIN household_ages ha ON ha.rep_person = r.PersonalID AND ha.project_type = r.project_type AND ha.period = r.period
 )
 SELECT
+  c.period,
   c.project_type,
   GREATEST(DATE_DIFF(c.ExitDate, c.EntryDate, DAY), 0) AS length_of_stay_days
 FROM classified c

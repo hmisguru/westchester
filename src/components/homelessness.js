@@ -196,9 +196,8 @@ function renderFlowChart(rows) {
  * outliers), for plain tiles -- the latter was chosen. Same population
  * as the removed chart (exited clients with a completed stay only, see
  * sql/homeless_length_of_stay.sql's own header, and CLAUDE.md for that
- * chart's full history) and the same Current-FY-only, no-current-vs-
- * previous-comparison posture. Filtering to a single Project Type
- * collapses this to one tile, same as every other widget on this tab.
+ * chart's full history). Filtering to a single Project Type collapses
+ * this to one tile, same as every other widget on this tab.
  * `quantileSorted()` (kept from the removed chart's own tooltip, same
  * linear-interpolation algorithm `boxY` used internally) computes the
  * median; the average is a plain mean. Each tile's own top border uses
@@ -206,20 +205,49 @@ function renderFlowChart(rows) {
  * follows the entity" lookup `colorScale()` uses elsewhere on this tab,
  * just applied directly to a CSS custom property instead of a Plot
  * color scale, since there's no chart here any more to hand a scale
- * to. */
+ * to.
+ *
+ * Per a later explicit request ("add year over year change in days for
+ * the median and averages days in SO, ES, and TH"), `rows` is now long
+ * format (period, project_type, length_of_stay_days) instead of Current-
+ * FY-only -- see sql/homeless_length_of_stay.sql's own header for that
+ * rescoping. Each tile now also shows the Current-vs-Previous-FY change,
+ * in days, for both its own average and its own median. Neither
+ * direction is inherently better here -- a shorter length of stay can
+ * reflect faster housing placement or, just as easily, less thorough
+ * engagement before an exit, the same ambiguous-direction reasoning
+ * renderReachTile() above already documents for its own YoY figure -- so
+ * this shows a neutral arrow and a plain more/fewer-days sentence, never
+ * an Improved/Worsened label or a color judgment. A project type with no
+ * Previous FY data at all (not currently possible for SO/ES/TH, which all
+ * have real activity in both periods, but handled rather than assumed)
+ * shows its own Current FY figures with no change line, rather than a
+ * misleading comparison against nothing. */
 function renderLengthOfStayTiles(rows) {
   if (!rows.length) return empty();
   const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
   const round = (n) => integer(Math.round(n));
+  const stats = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return {median: quantileSorted(sorted, 0.5), mean: sorted.reduce((a, b) => a + b, 0) / sorted.length};
+  };
+  const changeNote = (cur, prev) => {
+    const diff = cur - prev;
+    const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "●";
+    return html`<span class="hl-los-tile-change">${arrow} ${diff >= 0 ? "+" : "−"}${round(Math.abs(diff))}d vs. previous FY</span>`;
+  };
   return html`<div class="hl-los-tiles">${types.map((t) => {
-    const values = rows.filter((r) => r.project_type === t).map((r) => r.length_of_stay_days).sort((a, b) => a - b);
-    const median = quantileSorted(values, 0.5);
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    const curValues = rows.filter((r) => r.period === "Current FY" && r.project_type === t).map((r) => r.length_of_stay_days);
+    const prevValues = rows.filter((r) => r.period === "Previous FY" && r.project_type === t).map((r) => r.length_of_stay_days);
+    const cur = stats(curValues);
+    const prev = prevValues.length ? stats(prevValues) : null;
     const color = SERIES[PROJECT_TYPE_ORDER.indexOf(t) % SERIES.length];
     return html`<div class="hl-los-tile" style=${`border-top-color:${color}`}>
       <p class="hl-los-tile-label">${t}</p>
-      <p class="hl-los-tile-stat"><span class="hl-los-tile-value">${round(mean)}</span> average days</p>
-      <p class="hl-los-tile-stat"><span class="hl-los-tile-value">${round(median)}</span> median days</p>
+      <p class="hl-los-tile-stat"><span class="hl-los-tile-value">${round(cur.mean)}</span> average days</p>
+      ${prev ? html`<p class="hl-los-tile-change-line">${changeNote(cur.mean, prev.mean)}</p>` : null}
+      <p class="hl-los-tile-stat"><span class="hl-los-tile-value">${round(cur.median)}</span> median days</p>
+      ${prev ? html`<p class="hl-los-tile-change-line">${changeNote(cur.median, prev.median)}</p>` : null}
     </div>`;
   })}</div>`;
 }
@@ -1236,7 +1264,7 @@ const OVERVIEW_CARDS = [
     type: "tiles",
     span: 12,
     render: (doc, fv) => renderLengthOfStayTiles(widgetRows(doc, "length_of_stay", fv)),
-    description: "People who have exited a given project type this fiscal year, with a completed stay: their own entry date to their own exit date. Still-enrolled people aren't included, since their own stay isn't finished yet. A person active in more than one project type this year contributes to each of that project type's own tile. Average is the plain mean; median is the middle value when every completed stay is sorted shortest to longest -- shown alongside the average since a handful of unusually long stays can pull the average well above a typical person's own experience."
+    description: "People who have exited a given project type this fiscal year, with a completed stay: their own entry date to their own exit date. Still-enrolled people aren't included, since their own stay isn't finished yet. A person active in more than one project type this year contributes to each of that project type's own tile. Average is the plain mean; median is the middle value when every completed stay is sorted shortest to longest -- shown alongside the average since a handful of unusually long stays can pull the average well above a typical person's own experience. Each tile also shows how much its own average and median changed versus the previous fiscal year, in days -- neither direction is inherently better here (a shorter stay can mean faster housing placement or less thorough engagement before an exit), so this is a plain more/fewer-days figure with a neutral arrow, not an Improved/Worsened judgment."
   },
   {
     id: "system-flow",
