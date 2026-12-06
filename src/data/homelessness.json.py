@@ -69,6 +69,7 @@ QUERY_FILES = {
     "age": "homeless_age.sql",
     # Projects tab
     "project_bubbles": "homeless_project_bubbles.sql",
+    "project_type_bubbles": "homeless_project_type_bubbles.sql",
     # "equity_gap": "homeless_equity_gap.sql", -- Disability Equity Gap chart
     # removed from the Projects tab per explicit request ("remove it for now,
     # keep the code in case we use it in future"); commented out rather than
