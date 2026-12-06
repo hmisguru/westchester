@@ -152,6 +152,14 @@ flags AS (
 SELECT
   period,
   COUNT(DISTINCT IF(age_at_ref >= 18 AND member_cnt = 1, PersonalID, NULL)) AS single_adults,
-  COUNT(DISTINCT IF(RelationshipToHoH = 1 AND age_at_ref >= 18 AND member_cnt > 1, PersonalID, NULL)) AS families
+  COUNT(DISTINCT IF(RelationshipToHoH = 1 AND age_at_ref >= 18 AND member_cnt > 1, PersonalID, NULL)) AS families,
+  -- Average household size (people) among the same qualifying Families
+  -- above, per explicit request ("add 'average size: n people'
+  -- somewhere on the Families tile") -- same qualifying condition as the
+  -- families count, just averaging member_cnt instead of counting
+  -- distinct PersonalID, so this is the mean size of each counted
+  -- family's own household, not of every active household regardless of
+  -- size.
+  ROUND(AVG(IF(RelationshipToHoH = 1 AND age_at_ref >= 18 AND member_cnt > 1, member_cnt, NULL)), 1) AS avg_family_size
 FROM flags
 GROUP BY period
