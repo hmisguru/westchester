@@ -92,9 +92,17 @@ function quantileSorted(sorted, p) {
  * generalizing the previous households-vs-people-only ternary to a
  * lookup so "families" gets its own noun ("3 more families...") rather
  * than falling through to "people" -- "single_adults" still falls
- * through to the default "people", which already reads correctly. */
+ * through to the default "people", which already reads correctly.
+ *
+ * The optional `extra(cur)` callback, added for the Families tile's own
+ * "Average size: n people" line (per explicit request), lets one tile
+ * append a supplementary stat without making every other call site that
+ * doesn't pass it do anything differently -- it runs after the YoY
+ * change line (the primary count and its own immediate YoY context read
+ * together first; a non-YoY supplementary detail like average family
+ * size reads as a separate, later line, not mixed into that sentence). */
 const REACH_NOUNS = {households: "households", families: "families"};
-function renderReachTile(field, rows) {
+function renderReachTile(field, rows, extra) {
   if (!rows.length) return empty();
   const cur = rows.find((r) => r.period === "Current FY");
   const prev = rows.find((r) => r.period === "Previous FY");
@@ -106,6 +114,8 @@ function renderReachTile(field, rows) {
     const noun = REACH_NOUNS[field] ?? "people";
     body.push(html`<p class="hl-metric-note">${arrow} <strong>${integer(Math.abs(diff))}</strong> ${diff >= 0 ? "more" : "fewer"} ${noun} than the previous fiscal year (${integer(prev[field])}).</p>`);
   }
+  const extraLine = extra?.(cur);
+  if (extraLine) body.push(extraLine);
   return body;
 }
 
@@ -1276,8 +1286,11 @@ const OVERVIEW_CARDS = [
     id: "families",
     name: "Families",
     type: "metric",
-    render: (doc, fv) => renderReachTile("families", widgetRows(doc, "single_family", fv)),
-    description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults above uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults above."
+    render: (doc, fv) => renderReachTile("families", widgetRows(doc, "single_family", fv), (cur) =>
+      cur.avg_family_size != null
+        ? html`<p class="hl-metric-note">Average size: ${d3format(".1f")(cur.avg_family_size)} people</p>`
+        : null),
+    description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults above uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults above. \"Average size\" is the mean number of people (of any age) in each counted family's own household this fiscal year, per explicit request -- not itself compared against the previous fiscal year, unlike the count above it."
   },
   // "reach-households" ("Households Served") hidden here, per explicit
   // request ("hide Households Served"), alongside "trend-persons"/
