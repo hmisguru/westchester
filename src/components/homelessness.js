@@ -923,6 +923,97 @@ function renderProjectBubbles(rows) {
   </div>`;
 }
 
+// Second bubble chart, per explicit request: same three encodings as
+// renderProjectBubbles() above (x = average length of stay, y = % of
+// exits to permanent housing, size = bed count, color = project type),
+// but one bubble per (Project Type, Household Type) combination instead
+// of one per individual project -- no utilization ring or unit/occupancy
+// tooltip fields, since those were later embellishments specific to the
+// per-project chart, not requested here. sql/homeless_project_type_bubbles.sql's
+// own header documents the full design, including the key new decision
+// this chart needed: bed/unit counts come from each Inventory record's
+// own `HouseholdType` field (what population that bed inventory is
+// designated to serve) rather than an apportioned share of a project's
+// total beds, since Inventory has no record of which clients occupied
+// which specific beds. Confirmed live this produces exactly 3 bubbles
+// for Emergency Shelter and 2 for Transitional Housing, per the request's
+// own expectation -- no Transitional Housing project in this CoC has any
+// bed inventory designated for Unaccompanied Minors.
+//
+// `r: {range: [6, maxR]}` is set explicitly (unlike renderProjectBubbles()
+// above, which lets Plot auto-infer its own r range) so this chart's own
+// household-type text labels can be positioned a fixed distance above
+// every bubble with no overlap, at any bubble size -- with only 5 data
+// points here (vs. ~30 on the per-project chart), direct labels are
+// worth the fixed space they take, rather than requiring a hover to see
+// which household type a bubble is.
+function renderProjectTypeBubbles(rows) {
+  if (!rows.length) return empty();
+  const fmtDays = integer;
+  const pct = d3format(".0%");
+  const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
+  const xValues = rows.map((r) => r.avg_length_of_stay_days).filter((v) => v != null);
+  const xDomain = [Math.min(...xValues), Math.max(...xValues)];
+  const maxR = 34;
+  // `textAnchor` isn't a channelizable Plot.text option in the pinned
+  // Plot version here -- confirmed live, neither a function nor a
+  // precomputed field name varied it per point; every label rendered
+  // "middle"-anchored regardless, which let the chart's own longest-stay
+  // label (Transitional Housing's "Families with Children," right at the
+  // x domain's own max) clip off the right edge of the SVG. The fix is
+  // three separate Plot.text() calls below, one per anchor value, each
+  // passing that anchor as a genuine mark-level constant -- the only form
+  // of this option Plot actually respects.
+  const anchorFor = (r) => {
+    const frac = (r.avg_length_of_stay_days - xDomain[0]) / (xDomain[1] - xDomain[0]);
+    return frac > 0.85 ? "end" : frac < 0.15 ? "start" : "middle";
+  };
+  const labelGroups = ["start", "middle", "end"].map((anchor) => ({
+    anchor,
+    rows: rows.filter((r) => anchorFor(r) === anchor)
+  })).filter((g) => g.rows.length);
+  const chart = resize((width) => Plot.plot({
+    width,
+    height: 380,
+    marginLeft: 56,
+    marginTop: 30,
+    marginRight: 20,
+    marginBottom: 48,
+    grid: true,
+    x: {label: "Average length of stay (days)", domain: xDomain, tickFormat: fmtDays},
+    y: {label: "% of exits to permanent housing", domain: [0, 1], tickFormat: pct},
+    r: {range: [6, maxR]},
+    color: colorScale(types, PROJECT_TYPE_ORDER),
+    marks: [
+      Plot.ruleY([0]),
+      Plot.dot(rows, {
+        x: "avg_length_of_stay_days",
+        y: "pct_exits_to_ph",
+        r: "bed_count",
+        fill: "project_type",
+        stroke: "project_type",
+        fillOpacity: 0.55,
+        strokeWidth: 1.5,
+        title: (d) => `${d.project_type}\n${d.household_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nUnits: ${fmtDays(d.unit_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}`,
+        tip: true
+      }),
+      ...labelGroups.map((g) => Plot.text(g.rows, {
+        x: "avg_length_of_stay_days",
+        y: "pct_exits_to_ph",
+        text: "household_type",
+        dy: -(maxR + 10),
+        textAnchor: g.anchor,
+        fontWeight: 600,
+        fill: "currentColor"
+      }))
+    ]
+  }));
+  return html`<div class="hl-chart-wrap">
+    <p class="hl-chart-note">Each circle is one combination of project type and household type; circle area is the total current bed count designated for that combination, summed across every project of that type (Inventory's own per-record Household Type field, not an estimate from client composition). Hover a circle for its exact figures, including how many people it exited this fiscal year. Emergency Shelter has 3 circles (Adults Only, Families with Children, Unaccompanied Minors); Transitional Housing has only 2 -- no Transitional Housing project in this CoC has any bed inventory designated for Unaccompanied Minors.</p>
+    ${chart}
+  </div>`;
+}
+
 // "Disability Equity Gap" -- a dumbbell chart (two connected dots per
 // metric) comparing Emergency Shelter use and outcomes between clients
 // with a disabling condition and clients without one, per explicit
@@ -1089,6 +1180,14 @@ const PROJECTS_CARDS = [
     span: 12,
     render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
     description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
+  },
+  {
+    id: "project-type-household-bubbles",
+    name: "Length of Stay, Exits to Permanent Housing, and Bed Count by Project Type and Household Type",
+    type: "chart",
+    span: 12,
+    render: (doc) => renderProjectTypeBubbles(widgetRows(doc, "project_type_bubbles", ["All Project Types", "All Household Types"])),
+    description: "Emergency Shelter and Transitional Housing only, same scope as the per-project chart above, now grouped by Project Type and Household Type instead of by individual project -- one circle per combination that actually exists. Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) use the same completed-stay population and the same Adults Only/Families with Children/Unaccompanied Minors classification as this dashboard's own Household Type filter elsewhere, now aggregated across every project of a given type rather than filtered to one selection at a time. Circle area is the total current bed count designated for that combination -- read directly from each bed inventory record's own Household Type field (which population it's designated to serve), not estimated from which clients actually stayed there, since HMIS doesn't track beds at that level of detail. Emergency Shelter has 3 circles; Transitional Housing has only 2 -- no Transitional Housing project in this CoC has any bed inventory designated for Unaccompanied Minors. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every combination at once, since comparing them against each other is the point."
   }
   // "disability-equity-gap" card removed here, per explicit request ("remove
   // the Disability Equity Chart for now, but keep the code in case we use it
