@@ -193,11 +193,9 @@ function renderFlowChart(rows) {
  * plot's own quartile asymmetry didn't already show; offered either
  * adding skewness as a tooltip stat (keeping the box plot) or dropping
  * the chart, and its whole distribution-level detail (IQR, whiskers,
- * outliers), for plain tiles -- the latter was chosen. Same population
- * as the removed chart (exited clients with a completed stay only, see
- * sql/homeless_length_of_stay.sql's own header, and CLAUDE.md for that
- * chart's full history). Filtering to a single Project Type collapses
- * this to one tile, same as every other widget on this tab.
+ * outliers), for plain tiles -- the latter was chosen. Filtering to a
+ * single Project Type collapses this to one tile, same as every other
+ * widget on this tab.
  * `quantileSorted()` (kept from the removed chart's own tooltip, same
  * linear-interpolation algorithm `boxY` used internally) computes the
  * median; the average is a plain mean. Each tile's own top border uses
@@ -227,7 +225,27 @@ function renderFlowChart(rows) {
  * `changeNote()`'s own wording was refined on explicit follow-up: no +/-
  * sign (the arrow already carries direction) and no "d" unit suffix, and
  * "vs. previous FY" reworded to "since previous year" -- e.g. "▲ 23
- * since previous year" rather than the original "▲ +23d vs. previous FY". */
+ * since previous year" rather than the original "▲ +23d vs. previous FY".
+ *
+ * HYBRID REDESIGN, per explicit request ("Let's blend these two
+ * approaches. Apply a continuous homelessness definition to people in ES
+ * and TH, but measure them separately for distinct ES and TH figures.
+ * For SO, you can use the simple reverted methodology combining stayers
+ * and leavers for the FY"): this function itself is unchanged -- it
+ * already just takes whatever raw per-person `length_of_stay_days` rows
+ * it's handed and computes mean/median client-side, so it doesn't care
+ * whether a given row came from SO's own simple entry-to-exit span or
+ * ES/TH's own continuous-homelessness nights count. Only
+ * sql/homeless_length_of_stay.sql's own population/methodology per
+ * project type changed -- see that file's own header for the full
+ * redesign (SO: leavers + stayers again, simple span; ES/TH: adapted
+ * from HUD Measure 1a's own continuous-homelessness methodology in
+ * sql/m1_length_of_time.sql, each computed as its own independent,
+ * non-nested figure). This also reverses the tile's own previous name,
+ * "Length of Stay for Leavers" (PR #117) -- that rename clarified an
+ * exited-only scope that no longer describes what this tile measures,
+ * now that SO includes stayers again and ES/TH are per-person continuous
+ * figures rather than per-enrollment spans at all. */
 function renderLengthOfStayTiles(rows) {
   if (!rows.length) return empty();
   const types = PROJECT_TYPE_ORDER.filter((t) => rows.some((r) => r.project_type === t));
@@ -1265,11 +1283,11 @@ const OVERVIEW_CARDS = [
   },
   {
     id: "length-of-stay",
-    name: "Length of Stay for Leavers",
+    name: "Length of Stay by Project Type",
     type: "tiles",
     span: 12,
     render: (doc, fv) => renderLengthOfStayTiles(widgetRows(doc, "length_of_stay", fv)),
-    description: "People who have exited a given project type this fiscal year, with a completed stay: their own entry date to their own exit date. Still-enrolled people aren't included, since their own stay isn't finished yet. A person active in more than one project type this year contributes to each of that project type's own tile. Average is the plain mean; median is the middle value when every completed stay is sorted shortest to longest -- shown alongside the average since a handful of unusually long stays can pull the average well above a typical person's own experience. Each tile also shows how much its own average and median changed versus the previous fiscal year, in days -- neither direction is inherently better here (a shorter stay can mean faster housing placement or less thorough engagement before an exit), so this is a plain more/fewer-days figure with a neutral arrow, not an Improved/Worsened judgment."
+    description: "Two different methodologies, per project type, per explicit request to blend a simple approach for Street Outreach with something consistent with the KPI dashboard's own \"Average length of time homeless\" (HUD Measure 1a) for Emergency Shelter and Transitional Housing. Street Outreach: each person's own entry date to their own exit date this fiscal year, or to the fiscal year's own end if they're still enrolled -- one simple span, no self-reported history. Emergency Shelter and Transitional Housing: a continuous-homelessness figure, computed separately for each -- nights accumulate across however many separate stays a person has, a move into Permanent Housing stops the clock, and the count extends back (up to 7 years) through any unbroken run of nights right up to the person's most recent qualifying night this fiscal year. Average is the plain mean; median is the middle value sorted shortest to longest -- shown alongside the average since a handful of unusually long cases can pull the average well above a typical person's own experience. Each tile also shows how much its own average and median changed versus the previous fiscal year, in days -- neither direction is inherently better here (a shorter figure can mean faster housing placement or less thorough engagement, just as easily as real progress), so this is a plain more/fewer-days figure with a neutral arrow, not an Improved/Worsened judgment."
   },
   {
     id: "system-flow",
