@@ -59,7 +59,21 @@ QUERY_FILES = {
     # Overview tab
     "reach": "homeless_reach.sql",
     "single_family": "homeless_single_family.sql",
-    "trend": "homeless_trend.sql",
+    "single_family_trend": "homeless_single_family_trend.sql",
+    # "trend": "homeless_trend.sql", -- "People/Households Served by Project
+    # Type, Over Time" removed from the Overview tab per explicit request
+    # ("hide the old people and households charts"; replaced by the
+    # Single Adults/Families trend charts above, same filter-blind
+    # single_family_trend query). Commented out rather than deleted so
+    # this query (up to 16 distinct queries across both filters, since
+    # unlike single_family_trend it still reads the household_type
+    # filter) doesn't keep running at every build for two charts nothing
+    # renders;
+    # sql/homeless_trend.sql and homelessness.js's own renderTrendChart()
+    # are both untouched (renderTrendChart() is still used by the new
+    # charts) -- uncomment this line and re-add the trend-persons/
+    # trend-households OVERVIEW_CARDS entries (preserved in git history)
+    # to bring these two charts back.
     "flow": "homeless_flow.sql",
     "sankey": "homeless_sankey.sql",
     "length_of_stay": "homeless_length_of_stay.sql",
