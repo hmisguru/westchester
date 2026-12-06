@@ -74,6 +74,8 @@ html[data-theme="dark"] .hl-metric { color: #ffffff; }
 .hl-los-tile-stat { margin: 4px 0; font-size: 14px; color: var(--hl-muted); }
 .hl-los-tile-value { font-family: "degular", "Sora", system-ui, sans-serif; font-size: 24px; font-weight: 700; color: #161616; margin-right: 4px; }
 html[data-theme="dark"] .hl-los-tile-value { color: #ffffff; }
+.hl-los-tile-change-line { margin: 0 0 4px; }
+.hl-los-tile-change { font-size: 12px; color: var(--hl-muted); }
 .hl-empty { color: var(--hl-muted); font-style: italic; margin: 0; }
 .hl-chart-note { margin: 0 0 10px; font-size: 12px; color: var(--hl-muted); }
 /* Extra breathing room below a chart with rotated x-axis labels, on top of
