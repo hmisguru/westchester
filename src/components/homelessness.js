@@ -1259,6 +1259,13 @@ const PROJECTS_CARDS = [
 
 const OVERVIEW_CARDS = [
   {
+    id: "reach-persons",
+    name: "People Served",
+    type: "metric",
+    render: (doc, fv) => renderReachTile("persons", widgetRows(doc, "reach", fv)),
+    description: "Counts every person with an active enrollment in Street Outreach, Emergency Shelter, or Transitional Housing at any point during the fiscal year -- the same \"Active Clients\" definition (entered on or before the period's end, and not exited before the period's start) Local Measure 3.3's own KPI tile uses, just split out by project type and household type here. A person active in more than one of the three project types this year is still counted once in this total."
+  },
+  {
     id: "single-adults",
     name: "Single Adults",
     type: "metric",
@@ -1272,36 +1279,47 @@ const OVERVIEW_CARDS = [
     render: (doc, fv) => renderReachTile("families", widgetRows(doc, "single_family", fv)),
     description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults above uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults above."
   },
+  // "reach-households" ("Households Served") hidden here, per explicit
+  // request ("hide Households Served"), alongside "trend-persons"/
+  // "trend-households" further below -- removed from this array but
+  // nothing about sql/homeless_reach.sql itself changed: "persons" above
+  // still reads that exact same query, so hiding this card doesn't stop
+  // its own "households" column from being computed (unlike the
+  // single_family/single_family_trend queries, hiding a card that reads
+  // a column a SURVIVING card also needs can't be done by commenting out
+  // the query in homelessness.json.py the way the equity-gap chart or
+  // the old trend charts below were). The full card object (name,
+  // render, description) is preserved in git history -- re-add it here,
+  // right after Families, to bring it back.
   {
-    id: "reach-persons",
-    name: "People Served",
-    type: "metric",
-    render: (doc, fv) => renderReachTile("persons", widgetRows(doc, "reach", fv)),
-    description: "Counts every person with an active enrollment in Street Outreach, Emergency Shelter, or Transitional Housing at any point during the fiscal year -- the same \"Active Clients\" definition (entered on or before the period's end, and not exited before the period's start) Local Measure 3.3's own KPI tile uses, just split out by project type and household type here. A person active in more than one of the three project types this year is still counted once in this total."
-  },
-  {
-    id: "reach-households",
-    name: "Households Served",
-    type: "metric",
-    render: (doc, fv) => renderReachTile("households", widgetRows(doc, "reach", fv)),
-    description: "The same population as People Served, counted by household instead of by person. Household type is determined from each person's own most-recently-started qualifying enrollment this fiscal year; because of that, this household count can very rarely (a handful out of roughly 2,700 households) be a few higher than the true number of distinct households when a filter narrows to one household type -- the \"All Household Types\" selection isn't affected."
-  },
-  {
-    id: "trend-persons",
-    name: "People Served by Project Type, Over Time",
+    id: "single-adults-trend",
+    name: "Single Adults by Project Type, Over Time",
     type: "chart",
     span: 6,
-    render: (doc, fv) => renderTrendChart(widgetRows(doc, "trend", fv), "persons", "People"),
-    description: "The same Active Clients population as the tiles above, by calendar month for the 12 most recently completed months, broken out by project type -- the same 12-month window the System Flow and Trend Over Time chart below uses. A person active in more than one project type in a given month appears on each of that month's own lines, so the three lines don't sum to a single combined total. A month with genuinely zero people for a filter selection still shows as a point on the zero line rather than a gap, so an empty stretch (e.g. the most recent months, if the current fiscal year's own reach tile above reads zero) reads as \"zero,\" not \"no data.\""
+    render: (doc, fv) => renderTrendChart(widgetRows(doc, "single_family_trend", fv), "single_adults", "Single Adults"),
+    description: "The same Single Adults population as the tile above, by calendar month for the 12 most recently completed months, broken out by project type -- the same 12-month window the People Served trend chart used to show (see this dashboard's own history for that chart, hidden below). A month with genuinely zero single adults for a filter selection still shows as a point on the zero line rather than a gap. Ignores the Household Type filter, same as the Single Adults tile above."
   },
   {
-    id: "trend-households",
-    name: "Households Served by Project Type, Over Time",
+    id: "families-trend",
+    name: "Families by Project Type, Over Time",
     type: "chart",
     span: 6,
-    render: (doc, fv) => renderTrendChart(widgetRows(doc, "trend", fv), "households", "Households"),
-    description: "The same monthly population as the chart above, counted by household instead of by person."
+    render: (doc, fv) => renderTrendChart(widgetRows(doc, "single_family_trend", fv), "families", "Families"),
+    description: "The same Families population as the tile above, by calendar month for the 12 most recently completed months, broken out by project type. Ignores the Household Type filter, same as the Families tile above."
   },
+  // "trend-persons" ("People Served by Project Type, Over Time") and
+  // "trend-households" ("Households Served by Project Type, Over Time")
+  // hidden here, per explicit request ("hide the old people and
+  // households charts. We can hide and save them for the future if
+  // needed"), replaced above by the Single Adults/Families trend charts.
+  // sql/homeless_trend.sql and renderTrendChart() (still used by the two
+  // new charts above) are both untouched; only the now-unused "trend"
+  // query key was commented out in homelessness.json.py's own
+  // QUERY_FILES, so its own BigQuery pipeline stops running at every
+  // build for two charts nothing renders -- same "hide, don't delete"
+  // posture the Disability Equity Gap chart's own removal established.
+  // Both full card objects are preserved in git history -- re-add them
+  // here, and uncomment the "trend" QUERY_FILES line, to bring them back.
   {
     id: "length-of-stay",
     name: "Length of Stay by Project Type",
@@ -1405,13 +1423,27 @@ const TAB_NAMES = ["Overview", "Demographics", "Projects"];
 /** The two filter selects (Project type, Household type) plus the Overview/
  * Demographics tab strip, starting from the document's own defaults unless
  * `initial` names valid option values. */
+/** The Household type select is built exactly as before but deliberately
+ * left out of `controls`, per explicit request ("hide the Household Type
+ * filter on this dashboard") -- a UI-only hide, not a removal of the
+ * filter mechanism itself: `household` is still a real Observable input
+ * (still defaulting to "All Household Types", its own `householdFilter.default`),
+ * so `Generators.input(inputs.household)` in src/homelessness/index.md
+ * keeps yielding that same default value forever (nothing ever fires a
+ * change event on an input nobody can see), and every `fv` lookup
+ * throughout this page keeps resolving against the "All Household Types"
+ * slice of `doc.results` exactly as it did before, with no changes
+ * needed anywhere else in this file. `household` is still returned
+ * (unused by index.md today, but left in the return value rather than
+ * deleted) so re-adding `${household}` to `controls` below is enough to
+ * bring the visible filter back. */
 export function homelessInputs(doc, initial = {}) {
   const [projectFilter, householdFilter] = doc.filters;
   const project = Inputs.select(projectFilter.options, {label: "Project type", value: match(projectFilter.options, initial.project_type) ?? projectFilter.default});
   const household = Inputs.select(householdFilter.options, {label: "Household type", value: match(householdFilter.options, initial.household_type) ?? householdFilter.default});
   const tabs = Inputs.radio(TAB_NAMES, {value: match(TAB_NAMES, initial.tab) ?? TAB_NAMES[0]});
   tabs.classList.add("hl-tabs");
-  return {project, household, tabs, controls: html`<div class="hl-controls">${project}${household}</div>`};
+  return {project, household, tabs, controls: html`<div class="hl-controls">${project}</div>`};
 }
 
 const eastern = (iso, options) => new Date(iso).toLocaleString("en-US", {timeZone: "America/New_York", ...options});
@@ -1437,7 +1469,7 @@ export function renderFootnote(doc) {
  * none behind this page. */
 export function renderAbout() {
   return html`<section class="hl-about" aria-label="About this dashboard">
-    <p>A deep dive into Local Measure 3.3, "People in Street Outreach, Emergency Shelter, or Transitional Housing," from the KPI dashboard. Use the filters below to break the measure down by project type and household type.</p>
+    <p>A deep dive into Local Measure 3.3, "People in Street Outreach, Emergency Shelter, or Transitional Housing," from the KPI dashboard. Use the filter below to break the measure down by project type.</p>
   </section>`;
 }
 
