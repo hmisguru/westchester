@@ -79,14 +79,21 @@ function quantileSorted(sorted, p) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-/** A current-vs-previous-FY reach tile (Persons or Households). Neither
- * direction is inherently better here -- more or fewer people active in
- * Street Outreach/ES/TH can reflect more need, more outreach capacity, or
- * real progress, the same ambiguous-direction reasoning coordinated-
- * entry.js's own renderStatTile() already documents for its "People
- * reaching CE" tile -- so this shows a neutral arrow and a plain
- * more/fewer sentence, never an Improved/Worsened label or a color
- * judgment. */
+/** A current-vs-previous-FY reach tile (Persons, Households, Single
+ * Adults, or Families). Neither direction is inherently better here --
+ * more or fewer people active in Street Outreach/ES/TH can reflect more
+ * need, more outreach capacity, or real progress, the same ambiguous-
+ * direction reasoning coordinated-entry.js's own renderStatTile() already
+ * documents for its "People reaching CE" tile -- so this shows a neutral
+ * arrow and a plain more/fewer sentence, never an Improved/Worsened label
+ * or a color judgment.
+ *
+ * `REACH_NOUNS` was added alongside the Single Adults/Families tiles,
+ * generalizing the previous households-vs-people-only ternary to a
+ * lookup so "families" gets its own noun ("3 more families...") rather
+ * than falling through to "people" -- "single_adults" still falls
+ * through to the default "people", which already reads correctly. */
+const REACH_NOUNS = {households: "households", families: "families"};
 function renderReachTile(field, rows) {
   if (!rows.length) return empty();
   const cur = rows.find((r) => r.period === "Current FY");
@@ -96,7 +103,7 @@ function renderReachTile(field, rows) {
   if (prev) {
     const diff = cur[field] - prev[field];
     const arrow = diff > 0 ? "▲" : diff < 0 ? "▼" : "●";
-    const noun = field === "households" ? "households" : "people";
+    const noun = REACH_NOUNS[field] ?? "people";
     body.push(html`<p class="hl-metric-note">${arrow} <strong>${integer(Math.abs(diff))}</strong> ${diff >= 0 ? "more" : "fewer"} ${noun} than the previous fiscal year (${integer(prev[field])}).</p>`);
   }
   return body;
@@ -1251,6 +1258,20 @@ const PROJECTS_CARDS = [
 ];
 
 const OVERVIEW_CARDS = [
+  {
+    id: "single-adults",
+    name: "Single Adults",
+    type: "metric",
+    render: (doc, fv) => renderReachTile("single_adults", widgetRows(doc, "single_family", fv)),
+    description: "A different split than the Household Type filter above (which classifies by adult/child composition) -- this counts people 18 or older, as of their own most recent exit date if they've exited this fiscal year or the fiscal year's own end date if they're still active, who have no one else enrolled in their household as of that same date. Per explicit request, this tile and Families below ignore the Household Type filter entirely and respond only to Project Type, since they're a genuinely different classification, not a narrower view of the same one. A person who's neither an adult living alone nor an adult head of a multi-person household -- an unaccompanied minor living alone, for instance -- isn't counted in either this tile or Families."
+  },
+  {
+    id: "families",
+    name: "Families",
+    type: "metric",
+    render: (doc, fv) => renderReachTile("families", widgetRows(doc, "single_family", fv)),
+    description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults above uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults above."
+  },
   {
     id: "reach-persons",
     name: "People Served",

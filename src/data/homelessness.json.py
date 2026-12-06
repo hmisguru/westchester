@@ -58,6 +58,7 @@ HOUSEHOLD_TYPES = ["All Household Types", "Adults Only", "Families with Children
 QUERY_FILES = {
     # Overview tab
     "reach": "homeless_reach.sql",
+    "single_family": "homeless_single_family.sql",
     "trend": "homeless_trend.sql",
     "flow": "homeless_flow.sql",
     "sankey": "homeless_sankey.sql",
