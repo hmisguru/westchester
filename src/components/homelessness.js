@@ -1208,7 +1208,7 @@ function renderEquityGapChart(rows) {
 const PROJECTS_CARDS = [
   {
     id: "project-bubbles",
-    name: "Length of Stay, Exits to Permanent Housing, and Bed Count by Project",
+    name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project",
     type: "chart",
     span: 12,
     render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
@@ -1216,7 +1216,7 @@ const PROJECTS_CARDS = [
   },
   {
     id: "project-type-household-bubbles",
-    name: "Length of Stay, Exits to Permanent Housing, and Bed Count by Project Type and Household Type",
+    name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project Type and Household Type",
     type: "chart",
     span: 12,
     render: (doc) => renderProjectTypeBubbles(widgetRows(doc, "project_type_bubbles", ["All Project Types", "All Household Types"])),
@@ -1265,7 +1265,7 @@ const OVERVIEW_CARDS = [
   },
   {
     id: "length-of-stay",
-    name: "Length of Stay by Project Type",
+    name: "Length of Stay for Leavers",
     type: "tiles",
     span: 12,
     render: (doc, fv) => renderLengthOfStayTiles(widgetRows(doc, "length_of_stay", fv)),
