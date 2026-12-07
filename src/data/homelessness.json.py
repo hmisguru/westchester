@@ -82,6 +82,7 @@ QUERY_FILES = {
     "race": "homeless_race.sql",
     "ethnicity": "homeless_ethnicity.sql",
     "age": "homeless_age.sql",
+    "age_single_family": "homeless_age_single_family.sql",
     # Overview tab (moved here from the Projects tab, now deleted -- see
     # homelessness.js's own OVERVIEW_CARDS comment on "project-bubbles")
     "project_bubbles": "homeless_project_bubbles.sql",
