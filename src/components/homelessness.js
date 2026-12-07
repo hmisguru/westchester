@@ -980,7 +980,7 @@ function renderProjectBubbles(rows) {
           stroke: "project_type",
           fillOpacity: 0.55,
           strokeWidth: 1.5,
-          title: (d) => `${d.project_name}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nUnits: ${fmtDays(d.unit_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}\nAvg. households in residence per night: ${oneDecimal(d.avg_households_per_night)}\nAvg. people in residence per night: ${oneDecimal(d.avg_people_per_night)}\nUtilization: ${d.utilization_rate == null ? "n/a (no current beds)" : pct(d.utilization_rate)}`,
+          title: (d) => `Project ID: ${d.project_id}\n${d.project_type}\nAverage length of stay: ${fmtDays(Math.round(d.avg_length_of_stay_days))} days\n% of exits to permanent housing: ${pct(d.pct_exits_to_ph)}\nBeds: ${fmtDays(d.bed_count)}\nUnits: ${fmtDays(d.unit_count)}\nExited clients this FY: ${fmtDays(d.exited_clients)}\nAvg. households in residence per night: ${oneDecimal(d.avg_households_per_night)}\nAvg. people in residence per night: ${oneDecimal(d.avg_people_per_night)}\nUtilization: ${d.utilization_rate == null ? "n/a (no current beds)" : pct(d.utilization_rate)}`,
           tip: true
         })
       ]
