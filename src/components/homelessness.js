@@ -1272,6 +1272,7 @@ const OVERVIEW_CARDS = [
     id: "reach-persons",
     name: "People Served",
     type: "metric",
+    span: 4,
     render: (doc, fv) => renderReachTile("persons", widgetRows(doc, "reach", fv)),
     description: "Counts every person with an active enrollment in Street Outreach, Emergency Shelter, or Transitional Housing at any point during the fiscal year -- the same \"Active Clients\" definition (entered on or before the period's end, and not exited before the period's start) Local Measure 3.3's own KPI tile uses, just split out by project type and household type here. A person active in more than one of the three project types this year is still counted once in this total."
   },
@@ -1279,18 +1280,20 @@ const OVERVIEW_CARDS = [
     id: "single-adults",
     name: "Single Adults",
     type: "metric",
+    span: 4,
     render: (doc, fv) => renderReachTile("single_adults", widgetRows(doc, "single_family", fv)),
-    description: "A different split than the Household Type filter above (which classifies by adult/child composition) -- this counts people 18 or older, as of their own most recent exit date if they've exited this fiscal year or the fiscal year's own end date if they're still active, who have no one else enrolled in their household as of that same date. Per explicit request, this tile and Families below ignore the Household Type filter entirely and respond only to Project Type, since they're a genuinely different classification, not a narrower view of the same one. A person who's neither an adult living alone nor an adult head of a multi-person household -- an unaccompanied minor living alone, for instance -- isn't counted in either this tile or Families."
+    description: "A different split than the Household Type filter above (which classifies by adult/child composition) -- this counts people 18 or older, as of their own most recent exit date if they've exited this fiscal year or the fiscal year's own end date if they're still active, who have no one else enrolled in their household as of that same date. Per explicit request, this tile and Families (same row) ignore the Household Type filter entirely and respond only to Project Type, since they're a genuinely different classification, not a narrower view of the same one. A person who's neither an adult living alone nor an adult head of a multi-person household -- an unaccompanied minor living alone, for instance -- isn't counted in either this tile or Families."
   },
   {
     id: "families",
     name: "Families",
     type: "metric",
+    span: 4,
     render: (doc, fv) => renderReachTile("families", widgetRows(doc, "single_family", fv), (cur) =>
       cur.avg_family_size != null
         ? html`<p class="hl-metric-note">Average size: ${d3format(".1f")(cur.avg_family_size)} people</p>`
         : null),
-    description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults above uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults above. \"Average size\" is the mean number of people (of any age) in each counted family's own household this fiscal year, per explicit request -- not itself compared against the previous fiscal year, unlike the count above it."
+    description: "Counts the head of household -- themselves 18 or older as of the same reference date Single Adults uses -- for every household with more than one person enrolled as of that date, regardless of the other members' own ages. One head of household per family, so this is effectively a household count, not a count of every family member. Same Household-Type-filter-independent, Project-Type-only scope as Single Adults. \"Average size\" is the mean number of people (of any age) in each counted family's own household this fiscal year, per explicit request -- not itself compared against the previous fiscal year, unlike the count above it."
   },
   // "reach-households" ("Households Served") hidden here, per explicit
   // request ("hide Households Served"), alongside "trend-persons"/
