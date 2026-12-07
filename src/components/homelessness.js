@@ -1240,32 +1240,38 @@ function renderEquityGapChart(rows) {
   </div>`;
 }
 
-const PROJECTS_CARDS = [
-  {
-    id: "project-bubbles",
-    name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project",
-    type: "chart",
-    span: 12,
-    render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
-    description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population the Overview tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing project types against each other is the point."
-  },
-  {
-    id: "project-type-household-bubbles",
-    name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project Type and Household Type",
-    type: "chart",
-    span: 12,
-    render: (doc) => renderProjectTypeBubbles(widgetRows(doc, "project_type_bubbles", ["All Project Types", "All Household Types"])),
-    description: "Emergency Shelter and Transitional Housing only, same scope as the per-project chart above, now grouped by Project Type and Household Type instead of by individual project -- one circle per combination that actually exists. Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) use the same completed-stay population and the same Adults Only/Families with Children/Unaccompanied Minors classification as this dashboard's own Household Type filter elsewhere, now aggregated across every project of a given type rather than filtered to one selection at a time. Circle area is the total current bed count designated for that combination -- read directly from each bed inventory record's own Household Type field (which population it's designated to serve), not estimated from which clients actually stayed there, since HMIS doesn't track beds at that level of detail. Emergency Shelter has 3 circles; Transitional Housing has only 2 -- no Transitional Housing project in this CoC has any bed inventory designated for Unaccompanied Minors. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every combination at once, since comparing them against each other is the point."
-  }
-  // "disability-equity-gap" card removed here, per explicit request ("remove
-  // the Disability Equity Chart for now, but keep the code in case we use it
-  // in future") -- renderEquityGapChart()/DISABILITY_COLORS/niceCeil() above
-  // are untouched and still fully defined, just no longer wired into this
-  // array, so the Projects tab no longer renders the chart. Re-add the card
-  // object (removed from here, full text still in git history / PR #110's
-  // own diff) to bring it back; see this file's own CLAUDE.md section for
-  // the loader-side `equity_gap` entry that also needs uncommenting.
-];
+// PROJECTS_CARDS is now empty -- the Projects tab itself was deleted, per
+// explicit request ("delete the Projects tab entirely"), after its own two
+// remaining widgets were each dealt with: "project-bubbles" moved to the
+// bottom of OVERVIEW_CARDS (see its own entry there, full text unchanged),
+// and "project-type-household-bubbles" archived outright (same "keep the
+// code, unplug the display" posture as "disability-equity-gap" below it
+// already had) -- its own full card object:
+//   {
+//     id: "project-type-household-bubbles",
+//     name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project Type and Household Type",
+//     type: "chart",
+//     span: 12,
+//     render: (doc) => renderProjectTypeBubbles(widgetRows(doc, "project_type_bubbles", ["All Project Types", "All Household Types"])),
+//     description: "Emergency Shelter and Transitional Housing only, same scope as the per-project chart above, now grouped by Project Type and Household Type instead of by individual project -- one circle per combination that actually exists. Average length of stay and % of exits to permanent housing (HUD Destination codes 400-499) use the same completed-stay population and the same Adults Only/Families with Children/Unaccompanied Minors classification as this dashboard's own Household Type filter elsewhere, now aggregated across every project of a given type rather than filtered to one selection at a time. Circle area is the total current bed count designated for that combination -- read directly from each bed inventory record's own Household Type field (which population it's designated to serve), not estimated from which clients actually stayed there, since HMIS doesn't track beds at that level of detail. Emergency Shelter has 3 circles; Transitional Housing has only 2 -- no Transitional Housing project in this CoC has any bed inventory designated for Unaccompanied Minors. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every combination at once, since comparing them against each other is the point."
+//   }
+// `renderProjectTypeBubbles()` above and the loader's own `project_type_bubbles`
+// query (now commented out in homelessness.json.py's QUERY_FILES, so its own
+// BigQuery pipeline stops running at every build) are both untouched. To
+// bring this chart back on its own: re-add the object above to this array,
+// uncomment the loader entry, and give it somewhere to render (the deleted
+// Projects tab itself would need restoring too -- see TAB_NAMES/index.md's
+// own history -- or it could go on an existing tab like "project-bubbles" did).
+//
+// "disability-equity-gap" was removed here earlier, per explicit request
+// ("remove the Disability Equity Chart for now, but keep the code in case
+// we use it in future") -- renderEquityGapChart()/DISABILITY_COLORS/
+// niceCeil() above are untouched and still fully defined, just no longer
+// wired into this array. Re-add the card object (removed from here, full
+// text still in git history / PR #110's own diff) to bring it back; see
+// this file's own CLAUDE.md section for the loader-side `equity_gap` entry
+// that also needs uncommenting.
+const PROJECTS_CARDS = [];
 
 const OVERVIEW_CARDS = [
   {
@@ -1357,6 +1363,22 @@ const OVERVIEW_CARDS = [
     type: "chart",
     render: (doc, fv) => renderSankeyChart(widgetRows(doc, "sankey", fv)),
     description: "The same Active Clients population as the rest of this tab, traced through a single path per person: where they were staying right before this enrollment (grouped into 6 categories, Street/Emergency & Temporary/Friends & Family/Institutional Setting/Permanent Setting/Unknown, from HUD's own Prior Living Situation response options), which project type they were active in, and -- for their own representative enrollment -- where they went when they exited (grouped to match: Street/Emergency & Temporary/Institutional/Permanent/Other/Unknown). On the left, Unknown is don't know/refused/data not collected/missing -- there's no comparable \"recorded but non-housing\" answer for a prior living situation the way there is for an exit. On the right, Other is a recorded but non-housing outcome, such as the person having passed away, and Unknown is don't know/refused/no exit interview/missing. Matching bucket names on both sides share a color, so a ribbon's color on the left tells you what it'll likely still read as on the right. Active clients who haven't exited yet don't flow into the Exit Outcome stage at all -- each Project Type block instead shows them as a darker, non-flowing cap at its own bottom edge (hover it for the exact count), so the real exit destinations' own relative sizes aren't squeezed by a single dominant \"still enrolled\" category. Filtering to a single Project Type collapses the middle stage to one node, same as every other chart on this tab."
+  },
+  {
+    // Moved here from the now-deleted Projects tab's own PROJECTS_CARDS,
+    // per explicit request ("move ... to the bottom of the Overview
+    // tab") -- unchanged otherwise: still ignores the page's own filters
+    // entirely (hardcoded "All Project Types"/"All Household Types"),
+    // same as it always did, so `render` still only needs `doc`, not
+    // `fv` -- renderCard() always calls every card's own render with
+    // both arguments regardless, so the unused second argument is simply
+    // never read here, same as before the move.
+    id: "project-bubbles",
+    name: "Length of Stay for Leavers, Exits to Permanent Housing, and Bed Count by Project",
+    type: "chart",
+    span: 12,
+    render: (doc) => renderProjectBubbles(widgetRows(doc, "project_bubbles", ["All Project Types", "All Household Types"])),
+    description: "Emergency Shelter and Transitional Housing projects only -- Street Outreach has no bed inventory, so it isn't part of this chart. Each project's own circle plots its average length of stay this fiscal year (entry date to exit date, completed stays only -- the same population this tab's own Length of Stay tiles use) against the share of those same exits that went to a permanent destination (HUD Destination codes 400-499). Circle area is the project's own current bed count, from the most recent HMIS inventory record, so a small, slow-moving project and a large, fast-moving one are visible at a glance alongside each other. The ring around each circle fills counterclockwise from the top with this fiscal year's own bed-night utilization (bed nights provided &divide; bed nights available, assuming the project's current bed count held steady across the year) -- a project with no current beds has no ring to show. This chart doesn't respond to the page's own Project Type or Household Type filters -- it always shows every ES/TH project at once, since comparing projects against each other is the point."
   }
 ];
 
@@ -1423,7 +1445,16 @@ export function renderDemographics(doc, filterValues) {
 /** All Projects cards, laid out on the 12-column grid. Takes no
  * filterValues (unlike renderOverview/renderDemographics) -- every
  * PROJECTS_CARDS entry ignores the page's own filters, so there's
- * nothing to thread through. */
+ * nothing to thread through.
+ *
+ * The Projects tab itself was deleted, per explicit request ("delete the
+ * Projects tab entirely"), after its own two widgets were each dealt
+ * with -- see PROJECTS_CARDS's own comment above for where each one
+ * went. This function is no longer imported or called from
+ * src/homelessness/index.md (no "Projects" entry in TAB_NAMES for a
+ * visitor to even select), but is left defined, unchanged, rather than
+ * deleted, in case the tab itself is ever restored -- it would render an
+ * empty tab as-is today, since PROJECTS_CARDS is now empty. */
 export function renderProjects(doc) {
   return html`${renderFiscalYearCard(doc)}${renderCards(doc, PROJECTS_CARDS, [])}`;
 }
@@ -1434,7 +1465,10 @@ export function renderProjects(doc) {
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const match = (options, value) => (value == null ? undefined : options.find((o) => slug(o) === slug(value)));
 
-const TAB_NAMES = ["Overview", "Demographics", "Projects"];
+// "Projects" removed, per explicit request ("delete the Projects tab
+// entirely") -- see PROJECTS_CARDS's and renderProjects()'s own comments
+// above for where its two former widgets went and how to restore the tab.
+const TAB_NAMES = ["Overview", "Demographics"];
 
 /** The two filter selects (Project type, Household type) plus the Overview/
  * Demographics tab strip, starting from the document's own defaults unless

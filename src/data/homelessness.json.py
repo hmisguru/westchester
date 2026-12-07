@@ -82,9 +82,20 @@ QUERY_FILES = {
     "race": "homeless_race.sql",
     "ethnicity": "homeless_ethnicity.sql",
     "age": "homeless_age.sql",
-    # Projects tab
+    # Overview tab (moved here from the Projects tab, now deleted -- see
+    # homelessness.js's own OVERVIEW_CARDS comment on "project-bubbles")
     "project_bubbles": "homeless_project_bubbles.sql",
-    "project_type_bubbles": "homeless_project_type_bubbles.sql",
+    # "project_type_bubbles": "homeless_project_type_bubbles.sql" -- the
+    # "Length of Stay for Leavers, Exits to Permanent Housing, and Bed
+    # Count by Project Type and Household Type" chart was archived, per
+    # explicit request ("Archive ... Project Type and Household Type"),
+    # not moved like project_bubbles above -- commented out rather than
+    # deleted so this query doesn't keep running at every build for a
+    # chart nothing renders. sql/homeless_project_type_bubbles.sql and
+    # homelessness.js's own renderProjectTypeBubbles() are untouched --
+    # uncomment this line and re-add the PROJECTS_CARDS entry in
+    # homelessness.js (full text preserved in that file's own comment) to
+    # bring the chart back.
     # "equity_gap": "homeless_equity_gap.sql", -- Disability Equity Gap chart
     # removed from the Projects tab per explicit request ("remove it for now,
     # keep the code in case we use it in future"); commented out rather than
