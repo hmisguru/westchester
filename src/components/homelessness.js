@@ -644,21 +644,29 @@ function renderDonut(rows, labelField, valueField, order, colorMap, otherThresho
 // Age (Demographics tab) renders as a stacked histogram, per explicit
 // request, same shape as the sibling hmisguru/baltimore repo's own
 // bridge.js AGE_HISTOGRAM_WIDGET_NAME/renderAgeHistogram(): x = age
-// bracket, y = people served, color = household type stacked within each
-// bar. sql/homeless_age.sql's own query already scopes to whichever single
-// household type the page's Household type filter has selected, so getting
-// all three types on screen at once means pulling this same query's
-// precomputed rows for each of the 3 real household-type filter values
-// directly out of doc.results (all 16 combinations are already in
-// homelessness.json, so this needs no new query) rather than the single rows
-// widgetRows() would return for whatever's currently selected -- special-
-// cased ahead of the normal render() dispatch in DEMOGRAPHICS_CARDS below,
-// the same way that baltimore widget is special-cased ahead of
-// renderWidget()'s own dispatch.
-const AGE_HOUSEHOLD_TYPES = ["Adults Only", "Families with Children", "Unaccompanied Minors"];
+// bracket, y = people served, color stacked within each bar.
+//
+// Per a later explicit request, the color/stacking dimension switched
+// from the standard household_type convention (Adults Only/Families with
+// Children/Unaccompanied Minors) to the Single Adults/Families
+// convention sql/homeless_single_family.sql established elsewhere on
+// this dashboard -- see sql/homeless_age_single_family.sql's own header
+// for the full rationale, including why a person who fits neither
+// (an unaccompanied minor, roughly) is simply dropped rather than kept
+// as a third group, per explicit instruction ("We can continue to drop
+// unaccompanied minors who don't fit the new convention given it's such
+// a small population"). That new query already emits both groups in one
+// result (unlike the old household_type convention, which needed three
+// separate per-household-type slices of sql/homeless_age.sql's own
+// output pulled directly out of doc.results), and ignores the
+// (now UI-hidden) Household Type filter entirely, so a plain
+// widgetRows() call is enough -- no special-casing ahead of the normal
+// render() dispatch needed any more.
+const AGE_FAMILY_GROUPS = ["Single Adults", "Families"];
 // Display-only short forms for the x axis alone, never touching
-// sql/homeless_age.sql -- same population-pyramid-style abbreviations the
-// baltimore repo's own AGE_SHORT_LABELS uses for this identical bucket set.
+// sql/homeless_age_single_family.sql -- same population-pyramid-style
+// abbreviations the baltimore repo's own AGE_SHORT_LABELS uses for this
+// identical bucket set.
 // The hover tip still shows each segment's full original age-bracket name
 // via an explicit Age channel.
 const AGE_SHORT_LABELS = {
@@ -669,12 +677,7 @@ const AGE_SHORT_LABELS = {
 };
 
 function renderAgeHistogram(doc, filterValues) {
-  const [projectValue] = filterValues;
-  const data = AGE_HOUSEHOLD_TYPES.flatMap((householdType) =>
-    widgetRows(doc, "age", [projectValue, householdType])
-      .filter((r) => r.period === "Current FY")
-      .map((r) => ({...r, household_type: householdType}))
-  );
+  const data = widgetRows(doc, "age_single_family", filterValues).filter((r) => r.period === "Current FY");
   if (!data.length) return empty();
   const ageOrder = AGE_ORDER.filter((a) => data.some((d) => d.age_bucket === a));
   const fmt = integer;
@@ -689,21 +692,21 @@ function renderAgeHistogram(doc, filterValues) {
     marginBottom: 48,
     x: {domain: ageOrder, label: "Age", tickFormat: (d) => AGE_SHORT_LABELS[d] ?? d, tickRotate: -35, padding: 0.3},
     y: {grid: true, label: "People served", tickFormat: fmt},
-    color: colorScale(AGE_HOUSEHOLD_TYPES),
+    color: colorScale(AGE_FAMILY_GROUPS),
     marks: [
       Plot.barY(data, Plot.stackY({
         x: "age_bucket",
         y: "persons",
-        fill: "household_type",
-        order: AGE_HOUSEHOLD_TYPES,
-        channels: {Age: "age_bucket", "Household type": "household_type"},
-        tip: {format: {x: false, fill: false, Age: true, "Household type": true, y: fmt}}
+        fill: "family_group",
+        order: AGE_FAMILY_GROUPS,
+        channels: {Age: "age_bucket", Group: "family_group"},
+        tip: {format: {x: false, fill: false, Age: true, Group: true, y: fmt}}
       })),
       Plot.ruleY([0])
     ]
   }));
   return html`<div>
-    <p class="hl-chart-note">The Household type filter does not apply to this chart -- it always breaks out every household type.</p>
+    <p class="hl-chart-note">Grouped by Single Adults/Families (same definitions as the tiles of those names on the Overview tab), not the Household Type filter -- a person who fits neither, such as an unaccompanied minor, isn't shown here.</p>
     ${chart}
   </div>`;
 }
@@ -783,7 +786,7 @@ const DEMOGRAPHICS_CARDS = [
     name: "Age of People Served — Recent Fiscal Year",
     type: "chart",
     render: (doc, fv) => renderAgeHistogram(doc, fv),
-    description: "Age as of the fiscal year's own start and end dates (not a single point-in-time snapshot), bucketed the same way bridge/dashboard.yml's own Age widget is, including the \"17 year-olds who turned 18\" transition bucket for anyone who had a birthday into adulthood during the year. Shown as a stacked histogram, color = household type, so the age mix within each household type is visible at once -- this is why the chart always shows every household type regardless of the page's own Household type filter."
+    description: "Age as of the fiscal year's own start and end dates (not a single point-in-time snapshot), bucketed the same way bridge/dashboard.yml's own Age widget is, including the \"17 year-olds who turned 18\" transition bucket for anyone who had a birthday into adulthood during the year. Shown as a stacked histogram, color = Single Adults vs. Families -- the same split as the Overview tab's own Single Adults/Families tiles, per explicit request, rather than the Adults Only/Families with Children/Unaccompanied Minors convention this dashboard otherwise uses. A family's own children and other non-head-of-household members are grouped under Families along with its head of household, same as the old convention's own \"Families with Children\" bucket included them. A person who fits neither group -- an unaccompanied minor living alone, or a household whose own head of household is a minor -- isn't shown in this chart at all, since that population is small; every other Demographics widget on this tab still uses the standard Household Type convention and isn't affected."
   },
   {
     id: "age-qoq",
