@@ -81,6 +81,7 @@ QUERY_FILES = {
     "priority_households": "homeless_priority_households.sql",
     "race": "homeless_race.sql",
     "ethnicity": "homeless_ethnicity.sql",
+    "gender": "homeless_gender.sql",
     "age": "homeless_age.sql",
     "age_single_family": "homeless_age_single_family.sql",
     # Overview tab (moved here from the Projects tab, now deleted -- see

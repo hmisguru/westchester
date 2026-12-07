@@ -575,6 +575,13 @@ const RACE_DONUT_OTHER_THRESHOLD = 0.03;
 // categories' own vivid colors.
 const DONUT_OTHER_COLOR = "var(--hl-muted)";
 const ETHNICITY_ORDER = ["Hispanic", "Non-Hispanic"];
+// Unlike Race/Ethnicity, every person lands in one of these 3 buckets --
+// "Other" is a deliberate catch-all for every SexAtBirth response besides
+// Male/Female (don't know, refused, data not collected, and a missing
+// response alike), per explicit request, rather than excluding those
+// responses the way Race/Ethnicity exclude their own non-responses. See
+// sql/homeless_gender.sql's own header for the full rationale.
+const GENDER_ORDER = ["Male", "Female", "Other"];
 const AGE_ORDER = ["<1", "1 to 2", "3 to 5", "6 to 17", "17 year-olds who turned 18", "18 to 21", "22 to 24", "25 to 34", "35 to 44", "45 to 54", "55 to 64", "65 and Older"];
 
 /** Race and Ethnicity render as donuts, per explicit request -- same
@@ -771,6 +778,7 @@ const DEMOGRAPHICS_CARDS = [
     id: "race-qoq",
     name: "Race of People Served",
     type: "table",
+    span: 6,
     render: (doc, fv) => renderQoqTable(widgetRows(doc, "race", fv), "race", "persons", RACE_ORDER, ""),
     description: "The same Race breakdown as the pie above, recent fiscal year vs. the previous one."
   },
@@ -778,8 +786,25 @@ const DEMOGRAPHICS_CARDS = [
     id: "ethnicity-qoq",
     name: "Ethnicity of People Served",
     type: "table",
+    span: 6,
     render: (doc, fv) => renderQoqTable(widgetRows(doc, "ethnicity", fv), "ethnicity", "persons", ETHNICITY_ORDER, ""),
     description: "The same Ethnicity breakdown as the pie above, recent fiscal year vs. the previous one."
+  },
+  {
+    id: "gender-pie",
+    name: "Gender of People Served — Recent Fiscal Year",
+    type: "chart",
+    span: 6,
+    render: (doc, fv) => renderDonut(widgetRows(doc, "gender", fv), "gender", "persons", GENDER_ORDER),
+    description: "Each person's sex at birth, from HUD's current (2024+) data standards: Male, Female, or Other -- a catch-all for every other response (client doesn't know, refused, data not collected, or a missing response), per explicit request. Unlike the Race and Ethnicity charts above, no one is excluded here, so this chart's own total matches this period's full Persons Active count exactly."
+  },
+  {
+    id: "gender-qoq",
+    name: "Gender of People Served",
+    type: "table",
+    span: 6,
+    render: (doc, fv) => renderQoqTable(widgetRows(doc, "gender", fv), "gender", "persons", GENDER_ORDER, ""),
+    description: "The same Gender breakdown as the donut above, recent fiscal year vs. the previous one."
   },
   {
     id: "age-pie",
