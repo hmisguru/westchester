@@ -767,20 +767,20 @@ const DEMOGRAPHICS_CARDS = [
     description: "Each person's race, from HUD's current (2024+) data standards, which collect race as several yes/no checkboxes rather than one pick. Someone who checked more than one of the 6 race boxes shown here (not counting Hispanic/Latino(a), which this dashboard keeps as its own Ethnicity chart below) is counted once under Multiple Races instead of under each box separately, so this chart's own total can be a little lower than People Served — it excludes anyone who left every race box blank or answered don't know/refused/data not collected. Any category under 3% of this total is folded into a single \"Other\" slice here so the donut stays readable; the table below keeps every category broken out individually."
   },
   {
-    id: "ethnicity-pie",
-    name: "Ethnicity of People Served — Recent Fiscal Year",
-    type: "chart",
-    span: 6,
-    render: (doc, fv) => renderDonut(widgetRows(doc, "ethnicity", fv), "ethnicity", "persons", ETHNICITY_ORDER),
-    description: "Hispanic/Latino(a) vs. not, from the same HUD checkbox Race above excludes so the two charts stay independent of each other. Excludes anyone who left this response blank or answered don't know/refused/data not collected."
-  },
-  {
     id: "race-qoq",
     name: "Race of People Served",
     type: "table",
     span: 6,
     render: (doc, fv) => renderQoqTable(widgetRows(doc, "race", fv), "race", "persons", RACE_ORDER, ""),
     description: "The same Race breakdown as the pie above, recent fiscal year vs. the previous one."
+  },
+  {
+    id: "ethnicity-pie",
+    name: "Ethnicity of People Served — Recent Fiscal Year",
+    type: "chart",
+    span: 6,
+    render: (doc, fv) => renderDonut(widgetRows(doc, "ethnicity", fv), "ethnicity", "persons", ETHNICITY_ORDER),
+    description: "Hispanic/Latino(a) vs. not, from the same HUD checkbox Race above excludes so the two charts stay independent of each other. Excludes anyone who left this response blank or answered don't know/refused/data not collected."
   },
   {
     id: "ethnicity-qoq",
